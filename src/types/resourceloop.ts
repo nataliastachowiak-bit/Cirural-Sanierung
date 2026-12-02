@@ -176,6 +176,7 @@ export interface BuildingZone {
 }
 
 export interface Building {
+  buildingDecision?: {site:string;draft:{common:import('../engine/buildingDecision').Common;variants:import('../engine/buildingDecision').Variant[]}};
   siteRiskEvidence?: import('../engine/siteRisk').SiteEvidence[];
   id: string;
   projectId: string;

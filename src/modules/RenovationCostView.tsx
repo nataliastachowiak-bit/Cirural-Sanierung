@@ -4,6 +4,7 @@ import { CASES, BUILDING_OPTIONS, buildingRows, estimateRows, makeRows, suggestC
 import { calculateScenarioCosts } from '../engine/calculations';
 import { emptyFinance,numberInput,type FinanceInputs,type PriceBasis } from '../engine/economics';
 import { CostFinancePanel,PriceSourcesPanel } from './CostFinancePanel';
+import { BuildingDecisionPanel } from './BuildingDecisionPanel';
 import {writeCostWorkbook} from '../engine/costWorkbook';
 import type {CostCategory} from '../types/resourceloop';
 import { HAZARDS,appendHazardCosts,type HazardKey } from '../engine/materialEvidence';
@@ -94,6 +95,7 @@ export const RenovationCostView:React.FC=()=>{
     <button className={button} onClick={()=>writeCostWorkbook([{name:component?.name??'Bauteil',rows:draft.rows,inputs:draft.finance},...BUILDING_OPTIONS.map((name,i)=>({name,rows:draft.buildings[i],inputs:draft.buildingFinance[i]}))],{project:activeProject.id,building:activeBuilding.name,scope:draft.scope,mode:activeProject.isDemo?'DEMO':'REAL'})}>Gesamtkalkulation als Excel (.xlsx) exportieren</button>
     <button className={button} onClick={()=>exportCsv('gebaeude-variante-'+comparison+'.csv',draft.buildings[comparison],BUILDING_OPTIONS[comparison],draft.scope)}>Variante als CSV exportieren</button>
     <p className="text-sm font-medium">{draft.scope.trim()&&sums.every(s=>s.isComplete)?'Investitionskostenvergleich möglich. Keine finale Empfehlung: technische und ökologische Gleichwertigkeit, Lebenszyklus und Fachfreigabe separat prüfen.':'Vergleich unvollständig – keine Entscheidung oder Rangfolge.'}</p>
-    <p className="text-xs">Gebäudebudgets sind getrennte, manuell gepflegte Szenarien; keine automatische Summierung aus Bauteilen. Keine erfundenen regionalen Preise, keine verbindliche Baukostenschätzung.</p></section>
+    <p className="text-xs">Diese Einzelbudgets bleiben separat. Für QA-07 unten sind die Positionen nur als überschneidungsfreie Gebäude-Restkosten zu verwenden; bestehende Gesamtbudgets zuerst bereinigen. Der QA-06 Excel-Snapshot enthält noch nicht die QA-07-Gesamtaggregation.</p></section>
+    <BuildingDecisionPanel extras={draft.buildings}/>
   </div>;
 };
