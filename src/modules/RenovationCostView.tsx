@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { CASES, BUILDING_OPTIONS, buildingRows, estimateRows, makeRows, suggestCase, toCostItem, parseNonnegative, type CaseKey, type PriceRow } from '../engine/renovation';
 import { calculateScenarioCosts } from '../engine/calculations';
+import { RISK_SOURCES,siteKey,riskStatus,appendRiskCosts,type RiskKey } from '../engine/siteRisk';
 
 const euro=(n:number|null)=>n===null?'UNKNOWN':n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const field='w-full rounded border border-[#101714]/20 bg-white px-2 py-2 text-sm';
@@ -31,8 +32,9 @@ function Rows({rows,onChange}:{rows:PriceRow[];onChange:(r:PriceRow[])=>void}){
 export const RenovationCostView:React.FC=()=>{
   const {activeProject,activeBuilding,activeComponent,upsertScenario,setActiveNav}=useWorkspace();
   const component=activeComponent?.buildingId===activeBuilding?.id?activeComponent:undefined;
-  const storageKey='rl-renovation-v22:'+activeProject?.id+':'+activeBuilding?.id+':'+component?.id;
-  const buildingKey='rl-renovation-building-v22:'+activeProject?.id+':'+activeBuilding?.id;
+  const site=activeBuilding?siteKey(activeBuilding.location):'';
+  const storageKey='rl-renovation-v22:'+activeProject?.id+':'+activeBuilding?.id+':'+component?.id+':'+site;
+  const buildingKey='rl-renovation-building-v22:'+activeProject?.id+':'+activeBuilding?.id+':'+site;
   const initial=():Draft=>{const key=suggestCase(component);let d:Draft={caseKey:key,rows:makeRows(key,component),buildings:BUILDING_OPTIONS.map(()=>buildingRows()),scope:'',geo:{}};try{const a=JSON.parse(localStorage.getItem(storageKey)||'null');const b=JSON.parse(localStorage.getItem(buildingKey)||'null');if(a&&a.rows&&a.caseKey in CASES)d={...d,caseKey:a.caseKey,rows:a.rows};if(b&&Array.isArray(b.buildings)&&b.buildings.length===4)d={...d,buildings:b.buildings,scope:b.scope||'',geo:b.geo||{}};}catch{}return d;};
   const [draft,setDraft]=useState<Draft>(initial);
   const [loaded,setLoaded]=useState(storageKey);
@@ -60,7 +62,8 @@ export const RenovationCostView:React.FC=()=>{
     <header className="bg-[#063D2F] text-white rounded-lg p-6"><p className="text-[#E5C780] text-xs">V2.2 · Entwicklungsstand · keine Fachfreigabe</p><h1 className="text-2xl font-bold">Renovation &amp; Cost Intelligence</h1><p>Von der Gebäudeadresse über die Schadens- und Materialanalyse bis zur individuell kalkulierten Sanierungsentscheidung – nachvollziehbar, ressourcenschonend und mit transparenten Kosten.</p><p className="mt-2 text-sm">{activeBuilding.location.street} {activeBuilding.location.houseNumber}, {activeBuilding.location.postalCode} {activeBuilding.location.city} · Baujahr {activeBuilding.profile.constructionYear??'UNKNOWN'} · {activeProject.isDemo?'DEMO':'REAL'}</p></header>
     <section className={panel}><h2 className="font-bold text-lg">1 · Standort &amp; Prüfbedarf</h2><button className={button} onClick={()=>setActiveNav('building_intelligence')}>GIS-Karte / Building Intelligence öffnen</button>
     <div className="grid md:grid-cols-2 gap-3">{geoFields.map(k=><label key={k} className="text-sm">{k}<textarea className={field} value={draft.geo[k]??''} onChange={e=>setDraft(d=>({...d,geo:{...d.geo,[k]:e.target.value}}))} placeholder="UNKNOWN – Quelle, Datum, Ergebnis und ggf. Gutachten eintragen" /></label>)}</div>
-    <p className="text-xs">Manuelle Evidenzfelder, keine Live-Wetterwarnung oder Baugrunddiagnose. GIS-Daten und Fachgutachten bleiben getrennt.</p>
+    <p className="text-xs">Freie Notizen ergänzen die strukturierte Standort-Evidenz. GIS-Daten und Fachgutachten bleiben getrennt.</p>
+    <div className="space-y-2">{(Object.keys(RISK_SOURCES) as RiskKey[]).map(k=><div key={k} className="border rounded p-2 text-sm"><strong>{RISK_SOURCES[k].label}</strong> · {riskStatus(activeBuilding.siteRiskEvidence?.find(e=>e.key===k),activeBuilding.location)}<p>{RISK_SOURCES[k].measure}</p><button className={button} onClick={()=>{if(!window.confirm('Prüfposition zur gewählten Gebäudevariante hinzufügen? Leistungsüberschneidungen mit der Planung prüfen. Preis und Menge bleiben UNKNOWN.'))return;setDraft(d=>({...d,buildings:d.buildings.map((rows,i)=>i===comparison?appendRiskCosts(rows,k):rows)}));setMessage('Prüfposition in '+BUILDING_OPTIONS[comparison]+' übernommen.');}}>Prüfposition in {BUILDING_OPTIONS[comparison]} übernehmen</button></div>)}</div>{message&&<p role="status">{message}</p>
     {activeBuilding.climateRisks.map(r=><p key={r.id} className="text-sm">{r.label}: {r.hazardClass} ({r.availabilityStatus}) · {r.sourceName}</p>)}
     {activeBuilding.profile.potentialPollutantHints.map((h,i)=><p key={i} className="text-sm text-[#76551C]">Verdacht: {h}</p>)}</section>
     <section className={panel}><h2 className="font-bold text-lg">2 · Bauteil und Maßnahmenvorschlag</h2><p>{component?.name??'Kein Bauteil ausgewählt'} · {component?.conditionNote??'Keine Sichtbeobachtung'}</p>

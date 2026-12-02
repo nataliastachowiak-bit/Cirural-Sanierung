@@ -176,6 +176,7 @@ export interface BuildingZone {
 }
 
 export interface Building {
+  siteRiskEvidence?: import('../engine/siteRisk').SiteEvidence[];
   id: string;
   projectId: string;
   name: string;

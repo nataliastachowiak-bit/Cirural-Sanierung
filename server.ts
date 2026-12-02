@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import { z } from 'zod';
+import { RISK_SOURCES, type RiskKey } from './src/engine/siteRisk';
 import { normalizeMatches, selectAddressBuilding, type OsmElement } from './src/engine/gis';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -148,6 +149,16 @@ async function startServer() {
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Workspace save failed' });
     }
+  });
+
+  // Official risk map capabilities: fixed allowlist, no client supplied URLs.
+  app.get('/api/geo/risk-capabilities/:key', async (req:Request,res:Response)=>{
+    const key=req.params.key as RiskKey;
+    if(!Object.prototype.hasOwnProperty.call(RISK_SOURCES,key)){res.status(404).json({status:'UNAVAILABLE'});return;}
+    const source=RISK_SOURCES[key];if(source.mode!=='WMS'||!source.url){res.status(400).json({status:'MANUAL_IMPORT_REQUIRED'});return;}
+    const u=new URL(source.url);u.searchParams.set('SERVICE','WMS');u.searchParams.set('REQUEST','GetCapabilities');u.searchParams.set('VERSION','1.3.0');
+    const ctrl=new AbortController();const timeout=setTimeout(()=>ctrl.abort(),10000);
+    try{const response=await fetch(u,{signal:ctrl.signal,redirect:'error'});if(!response.ok)throw Error('HTTP '+response.status);const xml=await response.text();if(xml.length>5000000||!/<(?:\w+:)?(?:WMS_Capabilities|WMT_MS_Capabilities)\b/i.test(xml))throw Error('Keine gültige WMS-Capabilities-Antwort');res.json({status:'AVAILABLE',xml,retrievedAt:new Date().toISOString()});}catch{res.status(502).json({status:'UNAVAILABLE',message:'WMS-Metadaten nicht abrufbar. Gefahr bleibt UNKNOWN.'});}finally{clearTimeout(timeout);}
   });
 
   // GeoData Adapter: OpenStreetMap Nominatim Geocoder

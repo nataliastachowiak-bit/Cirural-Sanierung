@@ -4,6 +4,7 @@ import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from
 import { useWorkspace } from '../context/WorkspaceContext';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import type { RiskItem } from '../types/resourceloop';
+import { SiteRiskPanel } from './SiteRiskPanel';
 import { addressKey, validCoordinates, parseCoordinate, positiveNumber, validYear, isNrw, type GeoMatch } from '../engine/gis';
 
 function deriveAgeClassAndMaterials(year: number | null): {
@@ -255,6 +256,7 @@ export const BuildingIntelligenceView: React.FC = () => {
       profile:{...activeBuilding.profile,constructionYear:year,constructionYearUnknown:year===null,buildingAgeClass:typology.ageClass,buildingType,buildingUsage,typicalAgeMaterials:typology.materials,potentialEnergyWeaknesses:typology.weaknesses,potentialPollutantHints:typology.pollutants,renovationHistoryNote:renovationHistory,renovationDataGaps:gaps,aiBriefing:undefined},
       climateRisks:changed||!activeBuilding.climateRisks.length?baseRisks:activeBuilding.climateRisks,
       environmentalRisks:changed?[]:activeBuilding.environmentalRisks,
+      siteRiskEvidence:changed?[]:activeBuilding.siteRiskEvidence,
       gisLayersSnapshot:{osmBuildingFound:found,osmTags:tags,nearbyFeatures:nearby,lastCheckedAt:retrievedAt||new Date().toISOString(),osmStatus,candidateCount:candidates}
     },'GIS-Standortprüfung: '+(match?'Nutzerbestätigung':'UNKNOWN')+'; Overpass '+osmStatus);
     if(changed){setFootprintArea('');setFloorsCount('');}setPending(null);setAnalyzing(false);setGeoStatusMsg((match?'Standort gespeichert.':'Adresse ohne Koordinaten gespeichert.')+' Overpass: '+osmStatus+'. '+(found?'Adressbezogene Tags sind Hinweise, keine Vermessung.':'Keine Gebäudeeigenschaften aus Nachbarobjekten übernommen.')+(changed?' Alte standortbezogene Daten zurückgesetzt.':''));
@@ -706,6 +708,8 @@ export const BuildingIntelligenceView: React.FC = () => {
           </table>
         </div>
       </section>
+
+      <SiteRiskPanel key={activeBuilding.id+'-'+activeBuilding.location.latitude+'-'+activeBuilding.location.longitude+'-'+activeBuilding.location.street+'-'+activeBuilding.location.houseNumber} />
 
       {/* AI Building Briefing */}
       <section className="bg-white border border-[#101714]/10 rounded-md p-6 space-y-4">
