@@ -294,6 +294,10 @@ export interface MaterialHypothesis {
   componentId: string;
   proposedClass: string;
   proposedMaterial: string;
+  scannerModel?: string;
+  scanImageObservations?: import('../engine/scanner').ScanOutput['imageObservations'];
+  scanSameComponent?: import('../engine/scanner').ScanOutput['sameComponent'];
+  scanPhotoIds?: string[];
   evidence: string[];
   uncertainties: string[];
   unobservableProperties: string[];
