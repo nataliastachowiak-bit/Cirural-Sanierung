@@ -69,6 +69,7 @@ const SmartScanSchema = z.object({
     .enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
     .optional()
     .default('image/jpeg'),
+  additionalImages: z.array(z.object({ imageBase64: z.string().max(15_000_000), mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']) })).max(3).optional().default([]),
   userHint: z.string().max(1000).optional().default(''),
   scaleCalibrated: z.boolean().optional().default(false),
 });
@@ -396,7 +397,7 @@ ${langInstruction}`,
       return;
     }
 
-    const { imageBase64, mimeType, userHint, scaleCalibrated, language } = parsed.data;
+    const { imageBase64, mimeType, userHint, scaleCalibrated, language, additionalImages } = parsed.data;
     if (!imageBase64) {
       res.status(400).json({ error: 'Kein Bild oder Dokument übermittelt.' });
       return;
@@ -405,7 +406,7 @@ ${langInstruction}`,
     const langRule =
       language === 'en' ? 'Respond in English.' : language === 'pl' ? 'Respond in Polish.' : 'Antworte auf Deutsch.';
 
-    const promptText = `Analysiere das hochgeladene Foto oder Dokument eines Gebäudebauteils für ResourceLoop AI.
+    const promptText = `Analysiere die hochgeladenen Aufnahmen/Dokumente eines Gebäudebauteils für ResourceLoop AI. Vergleiche die sichtbaren Merkmale je Aufnahme und kennzeichne Widersprüche, andere Bauteile und nicht sichtbare Bereiche; keine Zusammenführung verschiedener Bauteile ohne Nachweis.
 VERBINDLICHE REGELN:
 1. Leite KEINE verdeckten Schäden, KEINE exakte chemische Materialzusammensetzung, KEINE Schadstofffreiheit (z.B. kein "asbestfrei" oder "PCB-frei" aus Fotos!) und KEINE technische Funktionsfähigkeit/Freigabe ab.
 2. Führe KEINE automatische Maßermittlung durch, außer es ist ein dokumentierter Maßstab sichtbar UND scaleCalibrated=${String(
@@ -428,6 +429,7 @@ ${langRule}`;
                 data: cleanBase64,
               },
             },
+            ...additionalImages.map(img => ({ inlineData: { mimeType: img.mimeType, data: img.imageBase64.includes(',') ? img.imageBase64.split(',')[1] : img.imageBase64 } })),
             { text: promptText },
           ],
         },

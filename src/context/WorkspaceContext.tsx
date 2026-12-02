@@ -23,6 +23,7 @@ export type NavSection =
   | 'smart_scanner'
   | 'product_twin'
   | 'material_intelligence'
+  | 'renovation_cost'
   | 'decision_compass'
   | 'scenario_comparison'
   | 'decision_memory'

@@ -153,6 +153,10 @@ export const SmartScannerView: React.FC = () => {
       setScanError('Bitte mindestens ein Foto oder Dokument für den KI-Scanner hochladen.');
       return;
     }
+    if (photos.length > 4) {
+      setScanError('Bitte für einen Scan maximal vier Aufnahmen desselben Bauteils auswählen.');
+      return;
+    }
     setScanning(true);
     setScanError(null);
     setCompConfirmedMsg(null);
@@ -170,6 +174,7 @@ export const SmartScannerView: React.FC = () => {
             : primary.mimeType.includes('pdf')
             ? 'application/pdf'
             : 'image/jpeg',
+          additionalImages: photos.slice(1).map(p => ({ imageBase64: p.dataUrl, mimeType: p.mimeType.includes('png') ? 'image/png' : p.mimeType.includes('webp') ? 'image/webp' : p.mimeType.includes('pdf') ? 'application/pdf' : 'image/jpeg' })),
           userHint: [userHint, qrCodeText ? `QR/Barcode: ${qrCodeText}` : ''].filter(Boolean).join(' | '),
           scaleCalibrated,
         }),
@@ -195,7 +200,7 @@ export const SmartScannerView: React.FC = () => {
           action: 'SMART_SCAN_EXECUTED',
           actor: state.currentUser.name,
           role: state.currentUser.role,
-          details: `Multimodaler Scan durchgeführt (${primary.name}). Ergebnis als AI_HYPOTHESIS markiert.`,
+          details: `Multimodaler Scan durchgeführt (${photos.length} Aufnahme(n), ${primary.name}). Ergebnis als AI_HYPOTHESIS markiert.`,
         });
       }
     } catch (err) {
@@ -226,7 +231,7 @@ export const SmartScannerView: React.FC = () => {
       name: compName || 'Manuell bestätigtes Bauteil',
       manufacturer: compManufacturer || 'Unbekannt',
       productDesignation: scanResult?.nameplateInfo || 'Bestandserfassung',
-      installationYear: activeBuilding.profile.constructionYear,
+      installationYear: null, // Gebäudealter ist kein belegtes Einbaujahr des Bauteils.
       dimensions: {
         lengthM,
         heightM,

@@ -169,7 +169,7 @@ export const MATERIALS_LIBRARY: Material[] = [
     recyclingPotential: 'Nur für neue KMF (nach 2000 mit RAL-Gütezeichen); alte KMF ist gefährlicher Abfall.',
     disassemblyRequirements: 'Staubarme Entnahme, strikte Trennung nach Einbaujahr.',
     pollutantHints: ['KRITISCH: Mineralwolle vor Juni 2000 (alte KMF) gilt als potenziell krebserzeugend (TRGS 521)!'],
-    materialLimitations: ['Ohne Nachweis des Einbaujahrs oder KI-Index > 40 zwingend als Sonderabfall einstufen.'],
+    materialLimitations: ['Ohne Nachweis des Einbaujahrs: Verdachtsfall, Fachprüfung und abfallrechtliche Einstufung erforderlich. Kein KI-Score ist ein Abfallnachweis.'],
     sourceName: 'TRGS 521 / DIN EN 13162',
   },
   {

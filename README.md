@@ -45,3 +45,9 @@ npm run build    # Production Vite bundle
 - **Persistence**: Currently runs in local demonstrator mode (`./data/workspace.json` + `localStorage`). Cloud Firestore & Firebase Auth are prepared in the data model (`PLANNED`) and not falsely claimed as active.
 - **Blocked/Manual Geo Sources**: Municipal contaminated-site registers (*Altlastenkataster NRW*), *BKG Starkregen*, and *ELWAS Hochwasser* parcel-level JSON APIs require manual import or municipal access (`BLOCKED` / `MANUAL_IMPORT_REQUIRED`).
 - **Disclaimer**: Reports and AI briefings are decision-support artifacts and do not replace certified structural, fire-safety, or hazardous-material expert assessments.
+
+## V2.2 – Renovation & Cost Intelligence (development branch)
+
+Von der Gebäudeadresse über die Schadens- und Materialanalyse bis zur individuell kalkulierten Sanierungsentscheidung – nachvollziehbar, ressourcenschonend und mit transparenten Kosten.
+
+New navigation: Sanierung & Kosten. Rule-based case proposal, source-dated regional cost inputs, deterministic calculation, manual site evidence, existing 5R scenario transfer, four separate building investment alternatives and CSV exports. Multi-image scanner sends up to four images of one component. Building year is not the component installation year. Missing residual value prevents a lifecycle total. No live flood/weather/geology price adapter, no automated building aggregation or final demolition recommendation. Local drafts, no production deployment or expert validation. IHK MVP baseline and DG-02 remain unchanged.

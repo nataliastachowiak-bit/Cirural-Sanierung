@@ -12,6 +12,7 @@ import { DecisionCompassView } from './modules/DecisionCompassView';
 import { ScenarioComparisonView } from './modules/ScenarioComparisonView';
 import { DecisionMemoryView } from './modules/DecisionMemoryView';
 import { DataTrustCenterView } from './modules/DataTrustCenterView';
+import { RenovationCostView } from './modules/RenovationCostView';
 import { ReportsView } from './modules/ReportsView';
 import { SettingsView } from './modules/SettingsView';
 
@@ -31,6 +32,8 @@ const ActiveModuleRouter: React.FC = () => {
       return <ProductTwinView />;
     case 'material_intelligence':
       return <MaterialIntelligenceView />;
+    case 'renovation_cost':
+      return <RenovationCostView />;
     case 'decision_compass':
       return <DecisionCompassView />;
     case 'scenario_comparison':

@@ -362,6 +362,7 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
   if (
     totalNetEur !== null &&
     scenario.annualMaintenanceEur !== null &&
+    scenario.documentedResidualValueEur !== null &&
     scenario.analysisHorizonYears > 0
   ) {
     const r = scenario.discountRatePct / 100;
