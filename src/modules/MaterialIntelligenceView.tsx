@@ -4,6 +4,8 @@ import { Search } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import { calculateComponentQuantities } from '../engine/calculations';
+import { MaterialEvidencePanel } from './MaterialEvidencePanel';
+import { MATERIALS_LIBRARY } from '../data/materialsLibrary';
 
 export const MaterialIntelligenceView: React.FC = () => {
   const { state, activeProject, activeComponent } = useWorkspace();
@@ -12,8 +14,8 @@ export const MaterialIntelligenceView: React.FC = () => {
 
   const filteredMaterials = useMemo(() => {
     const q = query.toLowerCase().trim();
-    if (!q) return state.materials;
-    return state.materials.filter(
+    if (!q) return MATERIALS_LIBRARY;
+    return MATERIALS_LIBRARY.filter(
       (m) =>
         m.name.toLowerCase().includes(q) ||
         m.group.toLowerCase().includes(q) ||
@@ -32,10 +34,11 @@ export const MaterialIntelligenceView: React.FC = () => {
   const qty = activeComponent ? calculateComponentQuantities(activeComponent) : null;
 
   const flowChartData = useMemo(() => {
-    const stockKg = qty?.totalMassKg ?? 0;
+    const stockKg = qty?.massCompleteness==='COMPLETE'?qty.totalMassKg:null;
+    const mass=(v:number|null)=>v===null||!Number.isFinite(v)?null:Math.round(v);
     if (!activeScenario) {
       return [
-        { stage: 'Dokumentierter Bestand', masseKg: Math.round(stockKg), type: 'Bestand' },
+        { stage: 'Dokumentierter Bestand', masseKg: mass(stockKg), type: 'Bestand' },
       ];
     }
     const env = activeScenario.environmentalImpact;
@@ -45,13 +48,13 @@ export const MaterialIntelligenceView: React.FC = () => {
     const isReman = activeScenario.strategyCode === 'R4_REMANUFACTURE';
 
     return [
-      { stage: 'Bestand (Berechnet)', masseKg: Math.round(stockKg) },
-      { stage: 'Erhalt (R1)', masseKg: isKeep ? Math.round(env.preservedMaterialKg ?? 0) : 0 },
-      { stage: 'Reparatur / Reuse (R2)', masseKg: isRepair ? Math.round(env.reusePotentialKg ?? 0) : 0 },
-      { stage: 'Aufbereitung (R3)', masseKg: isRefurb ? Math.round(env.preservedMaterialKg ?? 0) : 0 },
-      { stage: 'Remanufacturing (R4)', masseKg: isReman ? Math.round(env.reusePotentialKg ?? 0) : 0 },
-      { stage: 'Recycling (R5)', masseKg: Math.round(env.recyclingMassKg ?? 0) },
-      { stage: 'Nicht verwertbarer Rest', masseKg: Math.round(env.expectedWasteKg ?? 0) },
+      { stage: 'Bestand (Berechnet)', masseKg: mass(stockKg) },
+      { stage: 'Erhalt (R1)', masseKg: isKeep ? mass(env.preservedMaterialKg) : null },
+      { stage: 'Reparatur / Reuse (R2)', masseKg: isRepair ? mass(env.reusePotentialKg) : null },
+      { stage: 'Aufbereitung (R3)', masseKg: isRefurb ? mass(env.preservedMaterialKg) : null },
+      { stage: 'Remanufacturing (R4)', masseKg: isReman ? mass(env.reusePotentialKg) : null },
+      { stage: 'Recycling (R5)', masseKg: mass(env.recyclingMassKg) },
+      { stage: 'Nicht verwertbarer Rest', masseKg: mass(env.expectedWasteKg) },
     ];
   }, [qty, activeScenario]);
 
@@ -90,6 +93,7 @@ export const MaterialIntelligenceView: React.FC = () => {
           )}
         </div>
 
+        <p className="text-xs">Fehlende oder unvollständige Massen bleiben UNKNOWN; Balken zeigen keine bestätigte Verwertungsfreigabe. Szenariowerte sind Prognosen.</p>
         <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={flowChartData} layout="vertical" margin={{ top: 8, right: 24, left: 40, bottom: 8 }}>
@@ -106,6 +110,7 @@ export const MaterialIntelligenceView: React.FC = () => {
         </div>
       </section>
 
+      <MaterialEvidencePanel key={activeComponent?.id??'none'} />
       {/* Material Library */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -137,13 +142,13 @@ export const MaterialIntelligenceView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3 py-2 border-y border-[#101714]/10">
                 <div>
-                  <div className="text-[#6E8276]">Rohdichte</div>
+                  <div className="text-[#6E8276]">Rohdichte (Richtwert, kein Nachweis)</div>
                   <div className="font-mono font-semibold tabular-nums">
                     {mat.densityKgM3 !== null ? `${mat.densityKgM3} kg/m³` : 'UNKNOWN'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[#6E8276]">GWP (EN 15804 Referenz)</div>
+                  <div className="text-[#6E8276]">GWP (Datensatz erforderlich)</div>
                   <div className="font-mono font-semibold tabular-nums">
                     {mat.gwpKgCo2ePerKg !== null ? `${mat.gwpKgCo2ePerKg} kg CO₂e/kg` : 'UNKNOWN'}
                   </div>
@@ -151,6 +156,7 @@ export const MaterialIntelligenceView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5 text-[#101714]/85">
+                <p>{mat.technicalProperties}</p><p>Zusammensetzung / Eigenschaften: {mat.originNote} · {mat.materialLimitations.join(' ')}</p>
                 <div>
                   <span className="font-semibold">Wiederverwendung:</span> {mat.reusePotential}
                 </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { CASES, BUILDING_OPTIONS, buildingRows, estimateRows, makeRows, suggestCase, toCostItem, parseNonnegative, type CaseKey, type PriceRow } from '../engine/renovation';
 import { calculateScenarioCosts } from '../engine/calculations';
+import { HAZARDS,appendHazardCosts,type HazardKey } from '../engine/materialEvidence';
 import { RISK_SOURCES,siteKey,riskStatus,appendRiskCosts,type RiskKey } from '../engine/siteRisk';
 
 const euro=(n:number|null)=>n===null?'UNKNOWN':n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
@@ -71,6 +72,7 @@ export const RenovationCostView:React.FC=()=>{
     <div className="flex gap-2 flex-wrap"><button className={button} onClick={()=>setActiveNav('smart_scanner')}>Fotoanalyse</button><button className={button} onClick={()=>setActiveNav('product_twin')}>Bauteildaten</button></div>
     <label className="text-sm">Falltyp (regelbasierter Vorschlag, manuell korrigierbar)<select className={field} value={draft.caseKey} onChange={e=>{const k=e.target.value as CaseKey;if(draft.rows.some(r=>r.price||r.source)&&!window.confirm('Falltyp wechseln und vorhandene Kosteneingaben ersetzen?'))return;setDraft(d=>({...d,caseKey:k,rows:makeRows(k,component)}));}}>{Object.entries(CASES).map(([k,c])=><option key={k} value={k}>{c.label}</option>)}</select></label>
     <p className="bg-[#F7F5EF] p-3 rounded">{CASES[draft.caseKey].check}</p><p className="text-xs">Mengen aus dem Product Twin sind Startannahmen; je Leistung prüfen. Preise müssen mit Quelle, Datum und Region eingegeben werden.</p>
+    {component&&<div className="border rounded p-3 space-y-2"><strong>Schadstoff-Prüfkosten (QA-05)</strong><p className="text-xs">Nur Untersuchungspositionen; Abfallweg und Sanierung erst nach fachlicher Bewertung. Mengen und Preise bleiben UNKNOWN.</p>{(Object.keys(HAZARDS) as HazardKey[]).map(h=><div key={h} className="flex flex-wrap gap-2 items-center"><span>{HAZARDS[h].label}</span><button className={button} onClick={()=>{if(!window.confirm('Prüfposition ergänzen? Überschneidungen prüfen.'))return;setDraft(d=>({...d,rows:appendHazardCosts(d.rows,h,component.id)}));}}>Prüfkosten ergänzen</button></div>)}</div>}
     <Rows rows={draft.rows} onChange={rows=>setDraft(d=>({...d,rows}))}/>
     <div className="flex flex-wrap gap-2"><button className={button} onClick={()=>exportCsv('bauteil-kosten.csv',draft.rows,component?.name??activeBuilding.name,CASES[draft.caseKey].label)}>CSV für Excel</button><button className={button} onClick={()=>setActiveNav('decision_compass')}>Compass öffnen</button></div>
     <label className="text-sm">In vorhandenes 5R-Szenario übernehmen<select className={field} value={target} onChange={e=>setTarget(e.target.value)}><option value="">Szenario wählen</option>{scenarios.map(s=><option key={s.id} value={s.id}>{s.name} ({euro(calculateScenarioCosts(s).totalNetEur)})</option>)}</select></label>

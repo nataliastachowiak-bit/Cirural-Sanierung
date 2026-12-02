@@ -1,6 +1,6 @@
 import type { Material } from '../types/resourceloop';
 
-export const MATERIALS_LIBRARY: Material[] = [
+const RAW_MATERIALS: Material[] = [
   {
     id: 'mat-aluminium-enaw6060',
     name: 'Aluminium-Strangpressprofil (EN AW-6060, eloxiert)',
@@ -54,7 +54,7 @@ export const MATERIALS_LIBRARY: Material[] = [
     reusePotential: 'Sehr hoch nach zerstörungsfreiem Ausbau und Sicht-/Drehmomentprüfung.',
     recyclingPotential: 'Hoch (Legierungsrückgewinnung).',
     disassemblyRequirements: 'Schraubverbindungen zerstörungsfrei lösen; Kaltverschweißung vermeiden.',
-    pollutantHints: ['Keine typischen Schadstoffe im Grundwerkstoff bekannt.'],
+    pollutantHints: ['Grundwerkstoff identifizieren; Beschichtungen, Anhaftungen und Kontamination gesondert prüfen.'],
     materialLimitations: ['Spezifische Hersteller-EPD für exakte CO₂e-Bilanz erforderlich (aktuell UNKNOWN).'],
     sourceName: 'DIN EN 10088-1',
   },
@@ -130,7 +130,7 @@ export const MATERIALS_LIBRARY: Material[] = [
     reusePotential: 'Sehr hoch bei mechanischen Verbindungen und fehlendem Feuchte-/Holzschutzbefall.',
     recyclingPotential: 'Hoch (Kaskadennutzung Spanplatte vor energetischer Verwertung).',
     disassemblyRequirements: 'Nagel-/Schraubverbindungen entfernen, Feuchtegehalt messen.',
-    pollutantHints: ['Bei Baujahr 1950–1989 zwingend auf PCP, Lindan und DDT (Altholz A IV) beproben!'],
+    pollutantHints: ['Historische Holzschutzmittel möglich; fachkundige Erkundung und AltholzV-Einstufung nach Herkunft und Befund.'],
     materialLimitations: ['Biogener CO₂-Speicher wird am Lebensende (C3/C4) wieder freigesetzt; Systemgrenze zwingend angeben.'],
     sourceName: 'DIN EN 338 / AltholzV',
   },
@@ -166,9 +166,9 @@ export const MATERIALS_LIBRARY: Material[] = [
     gwpSystemBoundary: null,
     environmentalDataStatus: 'UNKNOWN',
     reusePotential: 'Gering bis mittel (nur bei trockenem, formstabilem Ausbau ohne Faserbruch).',
-    recyclingPotential: 'Nur für neue KMF (nach 2000 mit RAL-Gütezeichen); alte KMF ist gefährlicher Abfall.',
+    recyclingPotential: 'Verwertungsweg erst nach Produktnachweis, fachlicher Einstufung und Annahmekriterien festlegen.',
     disassemblyRequirements: 'Staubarme Entnahme, strikte Trennung nach Einbaujahr.',
-    pollutantHints: ['KRITISCH: Mineralwolle vor Juni 2000 (alte KMF) gilt als potenziell krebserzeugend (TRGS 521)!'],
+    pollutantHints: ['TRGS 521 (Mai 2026): vor 1996 alte Mineralwolle annehmen, 1996 bis Juni 2000 Übergangszeit; Nachweis erforderlich.'],
     materialLimitations: ['Ohne Nachweis des Einbaujahrs: Verdachtsfall, Fachprüfung und abfallrechtliche Einstufung erforderlich. Kein KI-Score ist ein Abfallnachweis.'],
     sourceName: 'TRGS 521 / DIN EN 13162',
   },
@@ -204,9 +204,9 @@ export const MATERIALS_LIBRARY: Material[] = [
     gwpSystemBoundary: null,
     environmentalDataStatus: 'UNKNOWN',
     reusePotential: 'Bedingt bei unbeschädigten, mechanisch befestigten Platten.',
-    recyclingPotential: 'Nur bei HBCD-Freiheit und sortenreinem Ausbau.',
+    recyclingPotential: 'Nur nach fachlicher Stoff-/POP-Bewertung, Trennbarkeit und bestätigten Annahmekriterien.',
     disassemblyRequirements: 'Verklebte Platten erfordern mechanische Trennung.',
-    pollutantHints: ['KRITISCH: Baujahr < 2015 kann Flammschutzmittel HBCD (POP-Abfall) enthalten!'],
+    pollutantHints: ['Historische EPS/XPS-Produkte können HBCD enthalten; Produktnachweis, Analytik und POP-Abfallrecht prüfen.'],
     materialLimitations: ['Alte Schäume mit FCKW/HFCKW als Treibmittel sind gesondert zu entsorgen.'],
     sourceName: 'POP-Abfall-ÜberwV / DIN EN 13164',
   },
@@ -230,3 +230,6 @@ export const MATERIALS_LIBRARY: Material[] = [
     sourceName: 'Bestandsaufnahme (Nachweis erforderlich)',
   },
 ];
+
+// Library values are illustrative references, not identified EPD datasets or measured project values.
+export const MATERIALS_LIBRARY: Material[] = RAW_MATERIALS.map(m=>({...m,densityStatus:m.densityKgM3===null?'UNKNOWN':'AI_HYPOTHESIS',epdReference:null,gwpKgCo2ePerKg:null,gwpSystemBoundary:null,environmentalDataStatus:'UNKNOWN'}));

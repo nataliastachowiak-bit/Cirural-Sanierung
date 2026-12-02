@@ -152,6 +152,13 @@ async function startServer() {
     }
   });
 
+  // Documented official ÖKOBAUDAT example API: connectivity only, no automatic factor selection.
+  app.get('/api/material/oekobaudat-status',async (_req:Request,res:Response)=>{
+    const endpoint='https://oekobaudat.de/OEKOBAU.DAT/resource/datastocks/cd2bda71-760b-4fcc-8a0b-3877c10000a8/processes?search=true&compliance=c0016b33-8cf7-415c-ac6e-deba0d21440d';
+    const ctrl=new AbortController();const timeout=setTimeout(()=>ctrl.abort(),10000);
+    try{const r=await fetch(endpoint,{signal:ctrl.signal,headers:{Accept:'application/json, application/xml'},redirect:'follow'});const contentType=r.headers.get('content-type')??'';await r.body?.cancel();if(!r.ok||!/(json|xml)/i.test(contentType))throw Error('metadata unavailable');res.json({status:'REACHABLE',endpoint,retrievedAt:new Date().toISOString(),note:'Nur HTTP-Metadatenstatus für dokumentierten Beispielbestand 2021-II; kein Datensatz oder GWP validiert.'});}catch{res.status(502).json({status:'UNAVAILABLE',message:'ÖKOBAUDAT nicht erreichbar; GWP bleibt UNKNOWN.'});}finally{clearTimeout(timeout);}
+  });
+
   // Official risk map capabilities: fixed allowlist, no client supplied URLs.
   app.get('/api/geo/risk-capabilities/:key', async (req:Request,res:Response)=>{
     const key=req.params.key as RiskKey;

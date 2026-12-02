@@ -245,6 +245,9 @@ export interface Material {
 }
 
 export interface MaterialLayer {
+  physicalEvidence?: import('../engine/materialEvidence').PhysicalEvidence;
+  epdEvidence?: import('../engine/materialEvidence').EpdEvidence;
+  circularEvidence?: import('../engine/materialEvidence').CircularEvidence;
   id: string;
   materialId?: string;
   materialName: string;
@@ -361,6 +364,7 @@ export interface CalculationTrace {
 }
 
 export interface Component {
+  hazardEvidence?: import('../engine/materialEvidence').HazardEvidence[];
   id: string;
   projectId: string;
   buildingId: string;

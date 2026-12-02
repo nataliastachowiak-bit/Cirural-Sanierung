@@ -1,3 +1,4 @@
+import { epdFactor } from './materialEvidence';
 import type {
   CalculationTrace,
   Component,
@@ -252,9 +253,10 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     }
 
     let gwpTotalKgCo2e: number | null = null;
-    if (massKg !== null && layer.gwpFactorKgCo2ePerKg !== null && layer.gwpStatus !== 'UNKNOWN') {
-      gwpTotalKgCo2e = roundTo(massKg * layer.gwpFactorKgCo2ePerKg, 2);
-    }
+    const documentedFactor=epdFactor(layer.epdEvidence);
+    if (massKg !== null && documentedFactor !== null) {
+      gwpTotalKgCo2e = roundTo(massKg * documentedFactor, 2);
+    } else { layerWarnings.push('GWP UNKNOWN – gültiger, zugeordneter EPD-/ÖKOBAUDAT-Datensatz erforderlich.'); }
 
     return {
       layerId: layer.id,
@@ -666,7 +668,7 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
       } else {
         criticalDataGapsCount++;
       }
-      if (l.gwpStatus === 'UNKNOWN') {
+      if (epdFactor(l.epdEvidence)===null) {
         criticalDataGapsCount++;
       }
     });
