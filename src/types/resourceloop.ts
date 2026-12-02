@@ -92,6 +92,8 @@ export interface GeoLocation {
   longitude: number | null;
   geocodingStatus: 'VERIFIED' | 'AMBIGUOUS' | 'UNAVAILABLE' | 'MANUAL';
   geocodingSource?: string;
+  geocodedAt?: string;
+  confirmedDisplayName?: string;
   ambiguityMatches?: Array<{
     displayName: string;
     lat: number;
@@ -189,6 +191,8 @@ export interface Building {
     osmTags: Record<string, string>;
     nearbyFeatures: string[];
     lastCheckedAt: string;
+    osmStatus?: 'AVAILABLE' | 'PARTIAL' | 'UNAVAILABLE';
+    candidateCount?: number;
   };
 }
 

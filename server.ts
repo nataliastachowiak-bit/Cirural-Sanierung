@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import { z } from 'zod';
+import { normalizeMatches, selectAddressBuilding, type OsmElement } from './src/engine/gis';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,16 +39,19 @@ function getAiClient(): GoogleGenAI | null {
 }
 
 const GeocodeSchema = z.object({
-  street: z.string().min(1).max(200),
+  street: z.string().trim().min(1).max(200),
   houseNumber: z.string().max(40).optional().default(''),
   postalCode: z.string().max(20).optional().default(''),
-  city: z.string().min(1).max(120),
+  city: z.string().trim().min(1).max(120),
   country: z.string().max(80).optional().default('Deutschland'),
 });
 
 const GeoContextSchema = z.object({
   lat: z.number().min(-90).max(90),
   lon: z.number().min(-180).max(180),
+  street: z.string().max(200).optional().default(''),
+  houseNumber: z.string().max(40).optional().default(''),
+  postalCode: z.string().max(20).optional().default(''),
 });
 
 const BuildingBriefingSchema = z.object({
@@ -99,6 +103,9 @@ const CopilotSchema = z.object({
     .default([]),
 });
 
+// Explicit provider configuration; do not silently use the public OSMF geocoder.
+const geoCache = new Map<string,{expires:number;payload:unknown}>();
+let lastGeoStart = 0;
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '16mb' }));
@@ -151,78 +158,30 @@ async function startServer() {
       return;
     }
 
-    const { street, houseNumber, postalCode, city, country } = parsed.data;
-    const query = [street, houseNumber, postalCode, city, country].filter(Boolean).join(' ');
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=${encodeURIComponent(
-      query
-    )}`;
-
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
-      const response = await fetch(url, {
-        headers: {
-          'User-Agent': 'ResourceLoopAI-Demonstrator/1.0 (circular-renovation-platform)',
-          'Accept-Language': 'de,en',
-        },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-
-      if (!response.ok) {
-        res.status(502).json({
-          status: 'UNAVAILABLE',
-          source: 'OpenStreetMap Nominatim',
-          message: `Geocoding-Dienst antwortete mit HTTP ${response.status}`,
-          matches: [],
-        });
-        return;
-      }
-
-      const items = (await response.json()) as Array<{
-        lat: string;
-        lon: string;
-        display_name: string;
-        importance?: number;
-        address?: Record<string, string>;
-      }>;
-
-      if (!Array.isArray(items) || items.length === 0) {
-        res.json({
-          status: 'UNAVAILABLE',
-          source: 'OpenStreetMap Nominatim',
-          retrievedAt: new Date().toISOString(),
-          message: 'Keine eindeutige Geokodierung für diese Adresse gefunden. Manuelle Koordinaten oder Adressprüfung erforderlich.',
-          matches: [],
-        });
-        return;
-      }
-
-      const matches = items.map((m) => ({
-        displayName: m.display_name,
-        lat: Number(m.lat),
-        lon: Number(m.lon),
-        state: m.address?.state ?? null,
-      }));
-
-      res.json({
-        status: matches.length > 1 ? 'AMBIGUOUS' : 'VERIFIED',
-        source: 'OpenStreetMap Nominatim (live)',
-        retrievedAt: new Date().toISOString(),
-        primary: matches[0],
-        matches,
-      });
-    } catch (error) {
-      res.status(503).json({
-        status: 'UNAVAILABLE',
-        source: 'OpenStreetMap Nominatim',
-        message:
-          error instanceof Error
-            ? `Geokodierung nicht erreichbar (${error.message}).`
-            : 'Geokodierungsdienst nicht erreichbar.',
-        matches: [],
-      });
-    }
+    const provider=process.env.NOMINATIM_SEARCH_URL?.trim();
+    const userAgent=process.env.NOMINATIM_USER_AGENT?.trim();
+    if(!provider||!userAgent){res.status(503).json({status:'UNAVAILABLE',message:'Geocoder nicht konfiguriert. Manuelle Koordinaten verwenden oder zugelassenen Nominatim-kompatiblen Anbieter konfigurieren.',matches:[]});return;}
+    let url:URL;
+    try{url=new URL(provider);if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw Error('HTTPS required');}catch{res.status(503).json({status:'UNAVAILABLE',message:'Ungültige Geocoder-Konfiguration.',matches:[]});return;}
+    if(url.hostname==='nominatim.openstreetmap.org'&&process.env.NOMINATIM_PUBLIC_POLICY_ACCEPTED!=='true'){res.status(503).json({status:'UNAVAILABLE',message:'Öffentlicher Nominatim-Dienst erfordert eine bewusste Betreiberfreigabe nach OSMF-Nutzungsbedingungen.',matches:[]});return;}
+    const {street,houseNumber,postalCode,city,country}=parsed.data;
+    const query=[street,houseNumber,postalCode,city,country].filter(Boolean).join(' ');
+    url.searchParams.set('format','jsonv2');url.searchParams.set('addressdetails','1');url.searchParams.set('limit','5');url.searchParams.set('q',query);
+    const key=url.toString();
+    const cached=geoCache.get(key);if(cached&&cached.expires>Date.now()){res.json(cached.payload);return;}
+    if(Date.now()-lastGeoStart<1100){res.status(429).json({status:'UNAVAILABLE',message:'Geocoder-Anfragelimit. Bitte kurz später erneut versuchen.',matches:[]});return;}
+    lastGeoStart=Date.now();
+    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);
+    try{
+      const response=await fetch(url,{headers:{'User-Agent':userAgent,'Accept-Language':'de,en'},signal:controller.signal});
+      if(!response.ok){res.status(502).json({status:'UNAVAILABLE',message:'Geocoder HTTP '+response.status,matches:[]});return;}
+      const matches=normalizeMatches(await response.json(),parsed.data);
+      const payload={status:matches.length?'AMBIGUOUS':'UNAVAILABLE',source:'Nominatim-kompatibler Geocoder: '+url.hostname,retrievedAt:new Date().toISOString(),message:matches.length?'Treffer manuell bestätigen; keine automatische Adressfreigabe.':'Keine gültigen Treffer. Manuelle Koordinaten oder Adressprüfung erforderlich.',matches};
+      if(geoCache.size>=200)geoCache.delete(geoCache.keys().next().value!);
+      geoCache.set(key,{expires:Date.now()+3600000,payload});
+      res.json(payload);
+    }catch{res.status(503).json({status:'UNAVAILABLE',message:'Geocoder nicht erreichbar (Timeout/Netzwerk).',matches:[]});}
+    finally{clearTimeout(timeout);}
   });
 
   // GeoData Adapter: OpenStreetMap Overpass Building & Context + GeoBasis NRW status
@@ -232,8 +191,8 @@ async function startServer() {
       res.status(400).json({ error: 'Ungültige Koordinaten' });
       return;
     }
-    const { lat, lon } = parsed.data;
-    const overpassQuery = `[out:json][timeout:8];(way(around:45,${lat},${lon})["building"];relation(around:45,${lat},${lon})["building"];way(around:250,${lat},${lon})["leisure"="park"];way(around:300,${lat},${lon})["waterway"];node(around:350,${lat},${lon})["public_transport"];);out tags center 12;`;
+    const { lat, lon, street, houseNumber, postalCode } = parsed.data;
+    const overpassQuery = `[out:json][timeout:8];(way(around:45,${lat},${lon})["building"];relation(around:45,${lat},${lon})["building"];way(around:250,${lat},${lon})["leisure"="park"];way(around:300,${lat},${lon})["waterway"];node(around:350,${lat},${lon})["public_transport"];);out tags center 50;`;
 
     try {
       const controller = new AbortController();
@@ -260,11 +219,13 @@ async function startServer() {
       }
 
       const data = (await response.json()) as {
-        elements?: Array<{ tags?: Record<string, string>; type: string; id: number }>;
+        elements?: OsmElement[];
+        remark?: string;
       };
 
-      const elements = data.elements ?? [];
-      const buildingEl = elements.find((e) => e.tags?.building);
+      if(!Array.isArray(data.elements)||data.remark){res.status(502).json({osmStatus:'UNAVAILABLE',message:'Unvollständige Overpass-Antwort.',buildingTags:{},nearbyFeatures:[]});return;}
+      const elements = data.elements;
+      const buildingEl = selectAddressBuilding(elements,{street,houseNumber,postalCode});
       const nearby = elements
         .filter((e) => !e.tags?.building && e.tags)
         .map((e) => {
@@ -282,6 +243,7 @@ async function startServer() {
         retrievedAt: new Date().toISOString(),
         source: 'OpenStreetMap Overpass API (live)',
         buildingFound: Boolean(buildingEl),
+        candidateCount: elements.filter(e=>e.tags?.building).length,
         buildingTags: buildingEl?.tags ?? {},
         nearbyFeatures: nearby,
         nrwWmsReference: {

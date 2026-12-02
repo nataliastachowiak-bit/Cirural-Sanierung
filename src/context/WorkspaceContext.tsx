@@ -229,7 +229,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               houseNumber: '',
               postalCode: input.postalCode ?? '',
               city: input.city ?? '',
-              stateRegion: 'Nordrhein-Westfalen',
+              stateRegion: undefined,
               country: 'Deutschland',
               latitude: null,
               longitude: null,

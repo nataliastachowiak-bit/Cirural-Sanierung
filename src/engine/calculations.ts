@@ -608,17 +608,17 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
   project.buildings.forEach((b) => {
     const slots: Array<{ filled: boolean; status: DataQualityStatus; hasSource: boolean }> = [
       {
-        filled: b.location.latitude !== null && b.location.longitude !== null,
-        status: b.location.geocodingStatus === 'VERIFIED' ? 'SOURCE_DATA' : 'UNKNOWN',
-        hasSource: Boolean(b.location.geocodingSource),
+        filled: ['VERIFIED','MANUAL'].includes(b.location.geocodingStatus) && typeof b.location.latitude==='number' && typeof b.location.longitude==='number' && Number.isFinite(b.location.latitude) && Number.isFinite(b.location.longitude) && Math.abs(b.location.latitude)<=90 && Math.abs(b.location.longitude)<=180,
+        status: b.location.geocodingStatus === 'VERIFIED' ? 'SOURCE_DATA' : b.location.geocodingStatus==='MANUAL'?'USER_PROVIDED':'UNKNOWN',
+        hasSource: ['VERIFIED','MANUAL'].includes(b.location.geocodingStatus)&&Boolean(b.location.geocodingSource),
       },
       {
-        filled: b.profile.constructionYear !== null,
-        status: b.profile.constructionYear !== null ? 'USER_PROVIDED' : 'UNKNOWN',
+        filled: !b.profile.constructionYearUnknown && Number.isInteger(b.profile.constructionYear) && (b.profile.constructionYear??0)>=1500 && (b.profile.constructionYear??0)<=new Date().getFullYear(),
+        status: !b.profile.constructionYearUnknown && b.profile.constructionYear !== null ? 'USER_PROVIDED' : 'UNKNOWN',
         hasSource: false,
       },
       {
-        filled: b.geometry.footprintAreaM2 !== null,
+        filled: typeof b.geometry.footprintAreaM2==='number' && Number.isFinite(b.geometry.footprintAreaM2) && b.geometry.footprintAreaM2>0 && b.geometry.status!=='UNKNOWN',
         status: b.geometry.status,
         hasSource: Boolean(b.geometry.sourceLabel),
       },
@@ -633,11 +633,11 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
       statusBreakdown[s.status]++;
       if (s.filled) filledMandatorySlots++;
       else criticalDataGapsCount++;
-      if (s.hasSource) documentedSourceSlots++;
+      if (s.filled && s.hasSource) documentedSourceSlots++;
       if (s.status === 'CONFLICT') conflictCount++;
     });
 
-    b.climateRisks.forEach((r) => {
+    [...b.climateRisks,...b.environmentalRisks].forEach((r) => {
       if (r.availabilityStatus !== 'AVAILABLE' || r.hazardClass === 'UNKNOWN') {
         criticalDataGapsCount++;
       }
