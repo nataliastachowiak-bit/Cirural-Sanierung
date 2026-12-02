@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {useWorkspace} from '../context/WorkspaceContext';
 import {siteKey} from '../engine/siteRisk';
-import {createBuildingVersion} from '../engine/reportModel';
+import {createBuildingVersion,contextSignature} from '../engine/reportModel';
 import {BUILDING_OPTIONS,type PriceRow} from '../engine/renovation';
 import {DOMAINS,METRICS,defaultCommon,emptyVariant,emptyGate,newEnergy,newEvent,fingerprint,evaluateVariant,rankVariants,type Common,type Variant,type Gate,type EnergyRow,type EventRow} from '../engine/buildingDecision';
 const field='w-full rounded border border-[#101714]/20 p-2 text-sm',btn='bg-[#063D2F] text-white rounded px-3 py-2 text-xs';
@@ -18,7 +18,7 @@ function DecisionForm({extras}:{extras:PriceRow[][]}){
  const {state,activeProject,activeBuilding,updateBuilding}=useWorkspace();
  const project=activeProject!,building=activeBuilding!;
  const site=siteKey(building.location);
- const [draft,setDraft]=useState<DecisionDraft>(()=>building.buildingDecision?.site===site?building.buildingDecision.draft:fresh());
+ const [draft,setDraft]=useState<DecisionDraft>(()=>{const s=building.buildingDecision;if(s?.site!==site)return fresh();return s.context===contextSignature(building)?s.draft:{...s.draft,variants:s.draft.variants.map(v=>({...v,reviewFingerprint:''}))};});
  const [index,setIndex]=useState(0),[msg,setMsg]=useState('');
  const [choice,setChoice]=useState('OFFEN'),[rationale,setRationale]=useState('');
  const common=draft.common,v=draft.variants[index];

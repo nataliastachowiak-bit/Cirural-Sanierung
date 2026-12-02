@@ -146,7 +146,7 @@ export const SmartScannerView: React.FC = () => {
     if(!sendConsent||!validatePhotos(photos)){setScanError('Einwilligung zur Übermittlung und 1–4 gültige Fotos (max. 2 MiB) erforderlich.');return;}
     const op=++scanSeq.current;setScanning(true);setScanError(null);setScanResult(null);setConfirmed(false);setCompConfirmedMsg(null);
     try{
-      const primary=photos[0];const res=await fetch('/api/ai/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language,imageBase64:primary.dataUrl,mimeType:primary.mimeType,additionalImages:photos.slice(1).map(p=>({imageBase64:p.dataUrl,mimeType:p.mimeType})),userHint:[userHint,qrCodeText].filter(Boolean).join(' | ').slice(0,1000),scaleCalibrated:false})});
+      const primary=photos[0];const res=await fetch('/api/ai/scan',{method:'POST',headers:{'Content-Type':'application/json','X-ResourceLoop-Consent':'acknowledged'},body:JSON.stringify({language,imageBase64:primary.dataUrl,mimeType:primary.mimeType,additionalImages:photos.slice(1).map(p=>({imageBase64:p.dataUrl,mimeType:p.mimeType})),userHint:[userHint,qrCodeText].filter(Boolean).join(' | ').slice(0,1000),scaleCalibrated:false})});
       const data=await res.json();if(op!==scanSeq.current)return;
       if(!res.ok){setScanError(data.error||'Scanner-Analyse fehlgeschlagen.');return;}
       const parsed=validateScanOutput(data,photos.length);
@@ -233,18 +233,7 @@ export const SmartScannerView: React.FC = () => {
   };
 
   // Excel Handlers
-  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setExcelImportMsg(null);
-    const buffer = await file.arrayBuffer();
-    const wb = XLSX.read(buffer, { type: 'array' });
-    setWorkbook(wb);
-    setSheetNames(wb.SheetNames);
-    if (wb.SheetNames.length > 0) {
-      loadSheet(wb, wb.SheetNames[0]);
-    }
-  };
+  const handleExcelUpload = (e:React.ChangeEvent<HTMLInputElement>)=>{e.target.value='';setExcelImportMsg('Import vorübergehend gesperrt: Sicherheitsupdate der Tabellenbibliothek erforderlich. Manuell erfassen.');};
 
   const loadSheet = (wb: XLSX.WorkBook, sheetName: string) => {
     setSelectedSheet(sheetName);
@@ -324,8 +313,10 @@ export const SmartScannerView: React.FC = () => {
 
   // Document Intelligence Handler
   const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const file = e.target.files?.[0];e.target.value='';
     if (!file) return;
+    if(file.size>2*1024*1024||!['application/pdf','image/jpeg','image/png','text/plain','text/csv'].includes(file.type)){setDocError('Nur PDF/JPEG/PNG/Text/CSV bis 2 MiB.');return;}
+    if(!window.confirm('Dokumentinhalt an Google Gemini übertragen? Nur synthetische oder freigegebene, nicht vertrauliche und nicht personenbezogene Daten verwenden.'))return;
     setDocLoading(true);
     setDocError(null);
     setDocResult(null);
@@ -358,7 +349,7 @@ export const SmartScannerView: React.FC = () => {
 
       const res = await fetch('/api/ai/document-extract', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','X-ResourceLoop-Consent':'acknowledged' },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
@@ -754,8 +745,8 @@ export const SmartScannerView: React.FC = () => {
             </div>
             <label className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#063D2F] text-white text-xs font-medium cursor-pointer hover:bg-[#101714]">
               <Upload className="w-3.5 h-3.5" />
-              <span>XLSX / CSV hochladen</span>
-              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelUpload} className="hidden" />
+              <span>Import gesperrt · Sicherheitsupdate erforderlich</span>
+              <input type="file" accept=".xlsx,.xls,.csv" disabled onChange={handleExcelUpload} className="hidden" />
             </label>
           </div>
 

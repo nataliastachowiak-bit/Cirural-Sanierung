@@ -27,3 +27,5 @@ jobs:
       - name: Production build
         if: ${{ !cancelled() }}
         run: bun run build
+      - name: Local production HTTP smoke test
+        run: bun run test:smoke

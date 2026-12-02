@@ -213,6 +213,7 @@ export const BuildingIntelligenceView: React.FC = () => {
   };
   const runBuildingAnalysis=async()=>{
     if(!validateInputs())return;
+    if(!window.confirm('Adresse an konfigurierten Geocoding-Dienst übertragen? Keine vertraulichen oder personenbezogenen Angaben.'))return;
     const op=++operationRef.current;setAnalyzing(true);setPending(null);setGeoStatusMsg(null);
     try{
       const response=await fetch('/api/geo/geocode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(address)});
@@ -232,7 +233,7 @@ export const BuildingIntelligenceView: React.FC = () => {
     const op=++operationRef.current;setAnalyzing(true);setGeoStatusMsg(null);
     let tags:Record<string,string>={},nearby:string[]=[],found=false,candidates=0,osmStatus:'AVAILABLE'|'PARTIAL'|'UNAVAILABLE'='UNAVAILABLE',retrievedAt='';
     try{
-      if(match){
+      if(match&&window.confirm('Koordinaten und Adresse an Overpass übermitteln? Ohne Übermittlung bleiben GIS-Tags UNKNOWN.')){
         const res=await fetch('/api/geo/building-context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lat:match.lat,lon:match.lon,street,houseNumber,postalCode})});
         const data=await res.json();
         if(res.ok){osmStatus=data.osmStatus==='AVAILABLE'?'AVAILABLE':'PARTIAL';found=!!data.buildingFound&&osmStatus==='AVAILABLE';tags=found?data.buildingTags??{}:{};nearby=Array.isArray(data.nearbyFeatures)?data.nearbyFeatures:[];candidates=Number(data.candidateCount)||0;retrievedAt=data.retrievedAt??'';}
@@ -269,13 +270,14 @@ export const BuildingIntelligenceView: React.FC = () => {
 
   const generateAiBriefing = async () => {
     if(addressDirty||!validateInputs()||(yearUnknown?null:validYear(yearInput))!==activeBuilding.profile.constructionYear){setBriefingError('Adresse und Baujahr zuerst speichern; keine Mischung alter und neuer Daten.');return;}
+    if(!window.confirm('Gebäudedaten an Google Gemini übertragen? Nur synthetische oder freigegebene, nicht vertrauliche und nicht personenbezogene Daten.'))return;
     const op=++operationRef.current;
     setBriefingLoading(true);
     setBriefingError(null);
     try {
       const res = await fetch('/api/ai/building-briefing', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','X-ResourceLoop-Consent':'acknowledged' },
         body: JSON.stringify({
           language,
           address: `${street} ${houseNumber}, ${postalCode} ${city}, ${country}`,

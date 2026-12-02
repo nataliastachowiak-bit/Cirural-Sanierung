@@ -15,7 +15,7 @@ ResourceLoop AI supports architects, structural engineers, renovation project ma
 ## Implemented Architecture
 
 - **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + Recharts + Leaflet + SheetJS (`xlsx`) + `jsPDF`
-- **Backend (`server.ts`)**: Express server with Vite middleware, Zod input validation, server-side `@google/genai` (`gemini-4-hydrogen`), live OpenStreetMap Nominatim & Overpass adapters, and local file-backed demonstrator persistence (`./data/workspace.json` + browser `localStorage`).
+- **Backend (`server.ts`)**: Express server with Vite middleware, Zod input validation, server-side configurable `@google/genai`, live OpenStreetMap Nominatim & Overpass adapters, and local file-backed demonstrator persistence (`./data/workspace.json` + browser `localStorage`).
 - **Security**: `GEMINI_API_KEY` stays strictly on the server (`process.env.GEMINI_API_KEY`). Prompt-injection boundaries treat external documents and user hints as untrusted data.
 
 ## Core Modules
@@ -26,8 +26,8 @@ ResourceLoop AI supports architects, structural engineers, renovation project ma
 4. **Product Twin / Resource DNA**: Component hierarchy, multi-layer materials, and live deterministic Quantity Engine (`12 m² − 2 m² = 10 m²` reference case).
 5. **Material Intelligence**: 12-category material library and Material Flow visualization (documented stock vs. scenario forecast).
 6. **Circular Decision Compass & Szenarienvergleich**: 5 R-strategies (`R1 KEEP`, `R2 REPAIR/REUSE`, `R3 REFURBISH`, `R4 REMANUFACTURE`, `R5 RECYCLE`) plus separated `Conventional Replacement` benchmark, editable cost positions, sensitivity ranges, non-compensatory technical gates, and MCDA ranking lock when critical criteria are `UNKNOWN`.
-7. **Decision Memory & Data Trust Center**: Versioned immutable decision snapshots, expert approval workflow, Data Quality metrics, and Audit Trail.
-8. **Reports**: 18-section Renovation Decision Report with downloadable PDF and CSV exports.
+7. **Decision Memory & Data Trust Center**: Versioned local decision snapshots, expert approval workflow, Data Quality metrics, and Audit Trail.
+8. **Reports**: 24-section building report with PDF, XLSX and JSON exports.
 
 ## Setup & Local Development
 
@@ -72,3 +72,14 @@ Four alternatives, one selected 5R/replacement scenario per recorded component, 
 
 ### V2.2 QA-08 Reporting and Decision Memory
 Single building-scoped report model, 24 report sections, PDF/XLSX/JSON from one explicitly frozen report ID. Separate QA-06 budget snapshots (explicit save) and QA-07 residual-cost snapshot; no additive mixing. Source register distinguishes project evidence from methodological reference sources. All recorded components, layers, scanner observations, pollutants, inspections, costs, decision histories and historical CI links. Site changes or changed saved residual costs block current ranking; QA-07 legacy drafts without saved extras need resaving. Building decision versions store copied inputs, selected scenarios, results, MCDA and human draft choice, not tamper-proof. Old versions remain historical. Report exports are snapshots, no live Excel formulas; XLSX long strings split into continuation rows. PDF uses built-in Helvetica (limited Unicode), text-only evidence, no original images or document attachments. Unassigned project documents and unrelated building decisions excluded; report history logs export requests, not downloaded bytes. Local storage/server persistence limits and browser/Excel/PDF visual review open. IHK MVP unchanged.
+
+## V2.2 QA-09 – release candidate (local demonstrator only)
+
+**PUBLIC RELEASE BLOCKED.** The server binds to 127.0.0.1 only; local host/origin checks, no-store API, atomic revision-checked workspace writes. This is not authentication, tenant isolation, encryption, or a GDPR compliance certification. No public cloud deployment or real confidential data. Back up project JSON before reset/reload; audit log is local and bounded. Existing workspace data stays in data/ (gitignored); do not commit real projects, secrets, or exported reports. Browser localStorage is unencrypted; clear only after export and confirmation. Exports contain project evidence; handle as confidential. External maps may expose coordinates and IP to tile providers. Explicit per-call AI acknowledgement plus RESOURCELOOP_EXTERNAL_AI=true and configured GEMINI_TEXT_MODEL/GEMINI_SCAN_MODEL and server API key required; no model availability claimed. External GIS/GENESIS/ÖKOBAUDAT live validation pending. Spreadsheet import disabled because installed xlsx 0.18.5 has CVE-2023-30533 and CVE-2024-22363 (https://cdn.sheetjs.com/advisories/CVE-2023-30533; https://cdn.sheetjs.com/advisories/CVE-2024-22363); XLSX generation retained; migrate to verified maintained dependency and regenerate lockfile before reenabling import or public release.
+
+### Local release procedure
+1. `bun install --frozen-lockfile`; `bun run lint`; `bun run test`; `bun run build`; `bun run test:smoke`.
+2. Copy `.env.example` to `.env` if needed; leave external AI off for default DEMO; no keys in Git.
+3. `NODE_ENV=production bun run start`; open http://127.0.0.1:3000. No external bind or public deployment. Stop via Ctrl+C. Use one browser/tab; on conflict, export local backup and reload only after securing data.
+4. QA-09 manual acceptance: demo project -> address/manual coordinates -> risk UNKNOWN -> manual scanner/Product Twin -> material evidence -> QA-06 costs -> QA-07 compare and save -> QA-08 PDF/XLSX/JSON -> reload/verify isolation. Actual browser flow, accessibility, visual PDF/Excel, live APIs and measured load performance are still open until performed. Unit tests and HTTP smoke are not browser E2E.
+5. Public release gates: maintained spreadsheet parser and dependency audit; authentication/authorization per tenant, database isolation, TLS, deletion/retention, privacy notices and provider agreements, secure deployment, rate limiting, backup/restore, browser E2E + performance, expert and user validation. No real-data upload before approval. IHK MVP/DG-02 scope unchanged; no outcome claims.

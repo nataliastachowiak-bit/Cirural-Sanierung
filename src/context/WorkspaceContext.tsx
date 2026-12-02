@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef } from 'react';
+import {validWorkspace,selectBuildingComponent} from '../engine/releaseSafety';
 import { createDemoSeed } from '../data/demoSeed';
 import type {
   AuditEvent,
@@ -74,7 +75,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached) as WorkspaceState;
-        if (parsed && Array.isArray(parsed.projects) && parsed.projects.length > 0) {
+        if (validWorkspace(parsed)) {
           return parsed;
         }
       }
@@ -90,48 +91,38 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [syncStatus, setSyncStatus] = useState<'SAVED_LOCAL' | 'SAVING' | 'ERROR'>('SAVED_LOCAL');
   const [hydratedFromServer, setHydratedFromServer] = useState(false);
 
-  // Hydrate from server local store on mount if available
-  useEffect(() => {
-    let mounted = true;
-    fetch('/api/workspace')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!mounted) return;
-        if (data?.exists && data.state && Array.isArray(data.state.projects) && data.state.projects.length > 0) {
-          setState(data.state);
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data.state));
-        }
-        setHydratedFromServer(true);
-      })
-      .catch(() => {
-        if (mounted) setHydratedFromServer(true);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  // Persist changes locally (browser + local backend JSON file)
-  useEffect(() => {
-    if (!hydratedFromServer) return;
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors
-    }
+  const revision=useRef<string|null>(null);
+  const writeQueue=useRef<Promise<void>>(Promise.resolve());
+  const writeBlocked=useRef(false);
+  useEffect(()=>{
+    let mounted=true;
+    fetch('/api/workspace').then(async res=>{
+      if(!mounted)return;
+      if(res.status===404){revision.current='EMPTY';setHydratedFromServer(true);return;}
+      if(!res.ok)throw Error('read');
+      const d=await res.json();if(!mounted)return;
+      if(!d.exists||!validWorkspace(d.state)||typeof d.revision!=='string')throw Error('invalid');
+      revision.current=d.revision;setState(d.state);setHydratedFromServer(true);
+    }).catch(()=>{if(mounted){writeBlocked.current=true;setSyncStatus('ERROR');setHydratedFromServer(true);}});
+    return()=>{mounted=false;};
+  },[]);
+  useEffect(()=>{
+    if(!hydratedFromServer)return;
+    try{localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify(state));}catch{setSyncStatus('ERROR');}
+    if(writeBlocked.current||!revision.current){setSyncStatus('ERROR');return;}
     setSyncStatus('SAVING');
-    const timer = setTimeout(() => {
-      fetch('/api/workspace', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(state),
-      })
-        .then((res) => setSyncStatus(res.ok ? 'SAVED_LOCAL' : 'ERROR'))
-        .catch(() => setSyncStatus('ERROR'));
-    }, 350);
-
-    return () => clearTimeout(timer);
-  }, [state, hydratedFromServer]);
+    const timer=setTimeout(()=>{const snapshot=JSON.stringify(state);
+      writeQueue.current=writeQueue.current.then(async()=>{
+        if(writeBlocked.current||!revision.current)return;
+        try{const r=await fetch('/api/workspace',{method:'PUT',headers:{'Content-Type':'application/json','X-Workspace-Revision':revision.current},body:snapshot});
+          if(!r.ok)throw Error('save conflict');
+          const d=await r.json();if(typeof d.revision!=='string')throw Error('missing revision');
+          revision.current=d.revision;setSyncStatus('SAVED_LOCAL');
+        }catch{writeBlocked.current=true;setSyncStatus('ERROR');}
+      });
+    },350);
+    return()=>clearTimeout(timer);
+  },[state,hydratedFromServer]);
 
   const activeProject = useMemo(
     () => state.projects.find((p) => p.id === state.activeProjectId) ?? state.projects[0],
@@ -147,9 +138,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const activeComponent = useMemo(
     () =>
-      activeProject?.components.find((c) => c.id === state.activeComponentId) ??
-      activeProject?.components[0],
-    [activeProject, state.activeComponentId]
+      selectBuildingComponent(activeProject,activeBuilding?.id,state.activeComponentId),
+    [activeProject,activeBuilding,state.activeComponentId]
   );
 
   const createAudit = useCallback(
@@ -178,7 +168,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setState((prev) => {
       const proj = prev.projects.find((p) => p.id === projectId);
       const nextBldgId = buildingId ?? proj?.buildings[0]?.id ?? '';
-      const nextCompId = componentId ?? proj?.components[0]?.id ?? '';
+      const nextCompId = selectBuildingComponent(proj,nextBldgId,componentId)?.id ?? '';
       return {
         ...prev,
         activeProjectId: projectId,
@@ -655,6 +645,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const resetDemoWorkspace = useCallback(() => {
+    if(!window.confirm('Alle aktuellen Projekte (auch REAL), lokale Entscheidungen und Historie durch Demo-Daten ersetzen? Vorher JSON-Sicherung erstellen.'))return;
     const fresh = createDemoSeed();
     setState(fresh);
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(fresh));
@@ -693,7 +684,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     syncStatus,
   };
 
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  if(!hydratedFromServer)return <div style={{padding:24}}>Lokaler Workspace wird geladen…</div>;
+  return <WorkspaceContext.Provider value={value}>{syncStatus==='ERROR'&&<div role="alert" style={{padding:12,background:'#fff3d4'}}>Speicherung nicht bestätigt. Lokalen Projekt-JSON-Export sichern; bei Konflikt oder Lesefehler nicht überschreiben. Neu laden erst nach Sicherung.</div>}{children}</WorkspaceContext.Provider>;
 };
 
 export function useWorkspace() {
