@@ -444,6 +444,9 @@ export interface CostItem {
   status: DataQualityStatus;
   uncertaintyPct?: number; // for sensitivity analysis
   sourceNote?: string;
+  priceBasis?: import('../engine/economics').PriceBasis;
+  priceDate?: string;
+  priceRegion?: string;
 }
 
 export interface EnvironmentalFactor {

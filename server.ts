@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import { z } from 'zod';
+import { genesisCsvValid } from './src/engine/economics';
 import { imagePayload,validateScanOutput,MAX_SCAN_BYTES } from './src/engine/scanner';
 import { RISK_SOURCES, type RiskKey } from './src/engine/siteRisk';
 import { normalizeMatches, selectAddressBuilding, type OsmElement } from './src/engine/gis';
@@ -150,6 +151,14 @@ async function startServer() {
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Workspace save failed' });
     }
+  });
+
+  // GENESIS official table download, no automatic price inference. Fixed table allowlist, server-only credentials.
+  app.get('/api/cost/genesis/:table',async(req:Request,res:Response)=>{
+    const table=String(req.params.table);if(!['61261-0002','61261-0014'].includes(table)){res.status(404).json({status:'UNAVAILABLE'});return;}
+    const token=process.env.GENESIS_API_TOKEN?.trim();if(!token){res.status(503).json({status:'UNAVAILABLE',message:'GENESIS_API_TOKEN nicht konfiguriert. Amtliche Tabelle manuell öffnen.'});return;}
+    const endpoint='https://genesis.destatis.de/genesisWS/rest/2020/data/tablefile';const ctrl=new AbortController();const timeout=setTimeout(()=>ctrl.abort(),15000);
+    try{const r=await fetch(endpoint,{method:'POST',headers:{username:token,password:'','Content-Type':'application/x-www-form-urlencoded',Accept:'application/octet-stream'},body:new URLSearchParams({name:table,area:'free',compress:'false',transpose:'false',format:'csv',language:'de',job:'false',startyear:String(new Date().getFullYear()-5)}),signal:ctrl.signal,redirect:'error'});if(!r.ok)throw Error('HTTP');const csv=await r.text();if(!genesisCsvValid(csv,table))throw Error('invalid table');res.json({status:'AVAILABLE',table,csv,source:'Statistisches Bundesamt (Destatis), dl-de/by-2-0',retrievedAt:new Date().toISOString()});}catch{res.status(502).json({status:'UNAVAILABLE',message:'Amtlicher Tabellenabruf fehlgeschlagen. Keine Preise übernommen.'});}finally{clearTimeout(timeout);}
   });
 
   // Documented official ÖKOBAUDAT example API: connectivity only, no automatic factor selection.

@@ -1,5 +1,6 @@
 import type { Component, CostCategory, CostItem, Scenario } from '../types/resourceloop';
 import { calculateScenarioCosts, calculateComponentQuantities } from './calculations';
+import { numberInput,validPriceDate,type PriceBasis } from './economics';
 
 export const CASES = {
   moisture: { label: 'Feuchtigkeit / Wassereintritt', check: 'Ursache, Feuchtemessung und Abdichtung fachlich prüfen; keine automatische Diagnose.', rows: [['SURVEY','Feuchtigkeitsdiagnostik','Psch'],['REPAIR','Bedingte Abdichtung','m²'],['LABOR','Trocknung und Wiederherstellung','m²']] },
@@ -9,7 +10,7 @@ export const CASES = {
   other: { label: 'Sonstiger Sanierungsfall', check: 'Ursache, Umfang und technische Eignung durch Fachperson klären.', rows: [['SURVEY','Bestandsuntersuchung','Psch'],['MATERIAL','Material nach Befund','m²'],['LABOR','Arbeitsleistung nach Befund','h']] }
 } as const;
 export type CaseKey = keyof typeof CASES;
-export type PriceRow = { id: string; category: CostCategory; label: string; unit: string; quantity: string; price: string; source: string; date: string; region: string; uncertainty: string };
+export type PriceRow = { id: string; category: CostCategory; label: string; unit: string; quantity: string; price: string; source: string; date: string; region: string; uncertainty: string; basis?: PriceBasis };
 export function suggestCase(component: Component | undefined): CaseKey {
   if (!component) return 'other';
   const note = component.conditionNote.toLowerCase();
@@ -20,9 +21,7 @@ export function suggestCase(component: Component | undefined): CaseKey {
   return 'other';
 }
 export function parseNonnegative(s: string): number | null {
-  if (!s.trim()) return null;
-  const n=Number(s.replace(',','.'));
-  return Number.isFinite(n) && n>=0 ? n : null;
+  return numberInput(s);
 }
 export function makeRows(key: CaseKey, component?: Component): PriceRow[] {
   const q=component ? calculateComponentQuantities(component) : undefined;
@@ -32,8 +31,8 @@ export function makeRows(key: CaseKey, component?: Component): PriceRow[] {
 }
 export function toCostItem(row: PriceRow): CostItem {
   const price=parseNonnegative(row.price), quantity=parseNonnegative(row.quantity), uncertainty=parseNonnegative(row.uncertainty);
-  const supported=price!==null && !!row.source.trim() && !!row.date.trim() && !!row.region.trim();
-  return {id:row.id,category:row.category,label:row.label,unit:row.unit,quantity,unitPriceNetEur:supported?price:null,status:supported&&quantity!==null?'USER_PROVIDED':'UNKNOWN',uncertaintyPct:uncertainty!==null&&uncertainty<=100?uncertainty:undefined,sourceNote:[row.source,row.date,row.region].filter(Boolean).join(' | ')};
+  const supported=price!==null && !!row.label.trim() && !!row.unit.trim() && !!row.source.trim() && validPriceDate(row.date) && !!row.region.trim();
+  return {id:row.id,category:row.category,label:row.label,unit:row.unit,quantity,unitPriceNetEur:supported?price:null,status:supported&&quantity!==null?'USER_PROVIDED':'UNKNOWN',uncertaintyPct:uncertainty!==null&&uncertainty<=100?uncertainty:undefined,priceBasis:row.basis??'ASSUMPTION',priceDate:row.date,priceRegion:row.region,sourceNote:[row.source,row.date,row.region,row.basis??'ASSUMPTION'].filter(Boolean).join(' | ')};
 }
 export function estimateRows(rows: PriceRow[], vat=19) {
   // Same deterministic engine as the Compass. No LLM-generated prices.
@@ -46,6 +45,6 @@ export function buildingRows(): PriceRow[] {
     {id:'survey',category:'SURVEY',label:'Planung und Untersuchungen',unit:'Psch'},
     {id:'work',category:'LABOR',label:'Bau- und Sanierungsleistungen',unit:'Psch'},
     {id:'demolition',category:'DISASSEMBLY',label:'Rückbau und Entsorgung (0 nur mit Nachweis)',unit:'Psch'},
-    {id:'other',category:'OTHER',label:'Nebenkosten und Risikoreserve',unit:'Psch'}
+    {id:'other',category:'OTHER',label:'Nebenkosten (ohne separate Risikoreserve)',unit:'Psch'}
   ].map(r=>({...r,category:r.category as CostCategory,quantity:'1',price:'',source:'',date:'',region:'',uncertainty:''}));
 }

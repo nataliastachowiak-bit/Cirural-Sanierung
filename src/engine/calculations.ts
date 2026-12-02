@@ -1,4 +1,5 @@
 import { epdFactor } from './materialEvidence';
+import { lineRange,validPriceDate } from './economics';
 import type {
   CalculationTrace,
   Component,
@@ -319,14 +320,19 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
   const missingLabels: string[] = [];
   let lowSum = 0;
   let highSum = 0;
+  let rangesComplete=true;
+  const itemIds=new Set<string>();
 
   const itemBreakdown = scenario.costItems.map((item) => {
-    const validQty = item.quantity !== null && Number.isFinite(item.quantity) && item.quantity >= 0;
+    const duplicate=itemIds.has(item.id);itemIds.add(item.id);
+    const validQty = !duplicate && item.quantity !== null && Number.isFinite(item.quantity) && item.quantity >= 0;
     const validPrice =
       item.unitPriceNetEur !== null &&
       Number.isFinite(item.unitPriceNetEur) &&
       item.unitPriceNetEur >= 0 &&
-      item.status !== 'UNKNOWN';
+      ['VERIFIED','SOURCE_DATA','USER_PROVIDED','CALCULATED'].includes(item.status) &&
+      !!item.sourceNote?.trim() && (!item.priceDate||validPriceDate(item.priceDate)) &&
+      Number.isFinite((item.quantity??0)*item.unitPriceNetEur);
 
     if (!validQty || !validPrice) {
       missingCount++;
@@ -340,9 +346,8 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
 
     const lineNet = roundTo((item.quantity as number) * (item.unitPriceNetEur as number), 2);
     knownNetSum += lineNet;
-    const delta = (item.uncertaintyPct ?? 0) / 100;
-    lowSum += lineNet * (1 - delta);
-    highSum += lineNet * (1 + delta);
+    const range=lineRange(lineNet,item.uncertaintyPct);
+    if(range){lowSum+=range.low;highSum+=range.high;}else rangesComplete=false;
 
     return {
       item,
@@ -353,10 +358,10 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
 
   const totalCount = scenario.costItems.length;
   const completenessPct = totalCount === 0 ? 0 : Math.round(((totalCount - missingCount) / totalCount) * 100);
-  const isComplete = totalCount > 0 && missingCount === 0;
+  const isComplete = totalCount > 0 && missingCount === 0 && Number.isFinite(knownNetSum);
 
   const totalNetEur = isComplete ? roundTo(knownNetSum, 2) : null;
-  const vatAmountEur = totalNetEur !== null ? roundTo(totalNetEur * (scenario.vatRatePct / 100), 2) : null;
+  const vatAmountEur = totalNetEur !== null && Number.isFinite(scenario.vatRatePct) && scenario.vatRatePct>=0 && scenario.vatRatePct<=100 ? roundTo(totalNetEur * (scenario.vatRatePct / 100), 2) : null;
   const totalGrossEur = totalNetEur !== null && vatAmountEur !== null ? roundTo(totalNetEur + vatAmountEur, 2) : null;
 
   // Optional Lifecycle Cost: CapEx + PV(annualMaintenance) - PV(residualValue)
@@ -365,7 +370,10 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
     totalNetEur !== null &&
     scenario.annualMaintenanceEur !== null &&
     scenario.documentedResidualValueEur !== null &&
-    scenario.analysisHorizonYears > 0
+    Number.isFinite(scenario.annualMaintenanceEur) && scenario.annualMaintenanceEur>=0 &&
+    Number.isFinite(scenario.documentedResidualValueEur) && scenario.documentedResidualValueEur>=0 &&
+    Number.isFinite(scenario.discountRatePct) && scenario.discountRatePct>=0 && scenario.discountRatePct<=100 &&
+    Number.isInteger(scenario.analysisHorizonYears) && scenario.analysisHorizonYears > 0 && scenario.analysisHorizonYears<=100
   ) {
     const r = scenario.discountRatePct / 100;
     const n = scenario.analysisHorizonYears;
@@ -391,8 +399,8 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
     isComplete,
     lifecycleCostNetEur,
     sensitivityRangeEur: {
-      lowNetEur: isComplete ? roundTo(lowSum, 2) : null,
-      highNetEur: isComplete ? roundTo(highSum, 2) : null,
+      lowNetEur: isComplete && rangesComplete ? roundTo(lowSum, 2) : null,
+      highNetEur: isComplete && rangesComplete ? roundTo(highSum, 2) : null,
     },
     itemBreakdown,
   };
