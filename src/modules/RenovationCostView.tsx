@@ -38,7 +38,7 @@ function Rows({rows,onChange,vat=19}:{rows:PriceRow[];onChange:(r:PriceRow[])=>v
   </div>;
 }
 export const RenovationCostView:React.FC=()=>{
-  const {activeProject,activeBuilding,activeComponent,upsertScenario,setActiveNav}=useWorkspace();
+  const {activeProject,activeBuilding,activeComponent,upsertScenario,setActiveNav,updateBuilding}=useWorkspace();
   const component=activeComponent?.buildingId===activeBuilding?.id?activeComponent:undefined;
   const site=activeBuilding?siteKey(activeBuilding.location):'';
   const storageKey='rl-renovation-v22:'+activeProject?.id+':'+activeBuilding?.id+':'+component?.id+':'+site;
@@ -57,6 +57,7 @@ export const RenovationCostView:React.FC=()=>{
   const sums=draft.buildings.map((r,i)=>estimateRows(r,numberInput(draft.buildingFinance[i].vat)??NaN));
   const componentSum=estimateRows(draft.rows,numberInput(draft.finance.vat)??NaN);
   const selected=scenarios.find(s=>s.id===target);
+  const saveBudgets=()=>{const old=activeBuilding.reportBudgets?.site===site?activeBuilding.reportBudgets.components:{};const components={...old};if(component)components[component.id]={name:component.name,rows:draft.rows,inputs:draft.finance};updateBuilding(activeProject.id,activeBuilding.id,{reportBudgets:{site,date:new Date().toISOString(),scope:draft.scope,components,building:BUILDING_OPTIONS.map((name,i)=>({name,rows:draft.buildings[i],inputs:draft.buildingFinance[i]}))}},'QA-08 Kostenentwürfe für Bericht gespeichert; Budgetarten nicht addieren.');setMessage('Kostenentwürfe für Bericht gespeichert. QA-07 bei Restkostenänderung erneut prüfen und versionieren.');};
   const transfer=()=>{
     if(!selected||!component)return;
     const prefix='renovation-v22-'+component.id+'-';
@@ -96,6 +97,7 @@ export const RenovationCostView:React.FC=()=>{
     <button className={button} onClick={()=>exportCsv('gebaeude-variante-'+comparison+'.csv',draft.buildings[comparison],BUILDING_OPTIONS[comparison],draft.scope)}>Variante als CSV exportieren</button>
     <p className="text-sm font-medium">{draft.scope.trim()&&sums.every(s=>s.isComplete)?'Investitionskostenvergleich möglich. Keine finale Empfehlung: technische und ökologische Gleichwertigkeit, Lebenszyklus und Fachfreigabe separat prüfen.':'Vergleich unvollständig – keine Entscheidung oder Rangfolge.'}</p>
     <p className="text-xs">Diese Einzelbudgets bleiben separat. Für QA-07 unten sind die Positionen nur als überschneidungsfreie Gebäude-Restkosten zu verwenden; bestehende Gesamtbudgets zuerst bereinigen. Der QA-06 Excel-Snapshot enthält noch nicht die QA-07-Gesamtaggregation.</p></section>
+    <button className={button} onClick={saveBudgets}>Aktuelle Kostenentwürfe für Bericht speichern</button>{message&&<p role="status">{message}</p>}
     <BuildingDecisionPanel extras={draft.buildings}/>
   </div>;
 };

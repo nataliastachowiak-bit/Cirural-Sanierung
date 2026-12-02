@@ -176,7 +176,9 @@ export interface BuildingZone {
 }
 
 export interface Building {
-  buildingDecision?: {site:string;draft:{common:import('../engine/buildingDecision').Common;variants:import('../engine/buildingDecision').Variant[]}};
+  buildingDecision?: {site:string;draft:import('../engine/reportModel').DecisionDraft;extras?:import('../engine/renovation').PriceRow[][];context?:string;versionId?:string};
+  buildingDecisionHistory?: import('../engine/reportModel').BuildingDecisionVersion[];
+  reportBudgets?: import('../engine/reportModel').SavedBudgets;
   siteRiskEvidence?: import('../engine/siteRisk').SiteEvidence[];
   id: string;
   projectId: string;
@@ -573,7 +575,9 @@ export interface ReportArtifact {
   componentId: string;
   createdAt: string;
   createdBy: string;
-  format: 'PDF' | 'CSV' | 'JSON';
+  format: 'PDF' | 'CSV' | 'JSON' | 'XLSX';
+  buildingId?: string;
+  reportVersionId?: string;
   title: string;
 }
 

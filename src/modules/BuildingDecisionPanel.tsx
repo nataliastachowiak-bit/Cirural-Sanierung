@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {useWorkspace} from '../context/WorkspaceContext';
 import {siteKey} from '../engine/siteRisk';
+import {createBuildingVersion} from '../engine/reportModel';
 import {BUILDING_OPTIONS,type PriceRow} from '../engine/renovation';
 import {DOMAINS,METRICS,defaultCommon,emptyVariant,emptyGate,newEnergy,newEvent,fingerprint,evaluateVariant,rankVariants,type Common,type Variant,type Gate,type EnergyRow,type EventRow} from '../engine/buildingDecision';
 const field='w-full rounded border border-[#101714]/20 p-2 text-sm',btn='bg-[#063D2F] text-white rounded px-3 py-2 text-xs';
@@ -14,18 +15,19 @@ export function BuildingDecisionPanel({extras}:{extras:PriceRow[][]}){
  return <DecisionForm key={activeProject.id+'|'+activeBuilding.id+'|'+siteKey(activeBuilding.location)} extras={extras}/>;
 }
 function DecisionForm({extras}:{extras:PriceRow[][]}){
- const {activeProject,activeBuilding,updateBuilding}=useWorkspace();
+ const {state,activeProject,activeBuilding,updateBuilding}=useWorkspace();
  const project=activeProject!,building=activeBuilding!;
  const site=siteKey(building.location);
  const [draft,setDraft]=useState<DecisionDraft>(()=>building.buildingDecision?.site===site?building.buildingDecision.draft:fresh());
  const [index,setIndex]=useState(0),[msg,setMsg]=useState('');
+ const [choice,setChoice]=useState('OFFEN'),[rationale,setRationale]=useState('');
  const common=draft.common,v=draft.variants[index];
  const comps=project.components.filter(c=>c.buildingId===building.id);
  const update=(patch:Partial<Variant>)=>setDraft(d=>({...d,variants:d.variants.map((x,i)=>i===index?{...x,...patch}:x)}));
  const commonChange=(k:keyof Common,value:string)=>setDraft(d=>({...d,common:{...d.common,[k]:value}}));
  const results=draft.variants.map((x,i)=>evaluateVariant(common,x,comps,project.scenarios,extras[i]??[],project.isDemo,i));
  const rank=rankVariants(results,common.weights),r=results[index];
- const save=()=>{updateBuilding(project.id,building.id,{buildingDecision:{site,draft}},'QA-07 Gebäudevarianten und Belege als Planungsentwurf gespeichert. Keine Fachfreigabe.');setMsg('Gebäudeentscheidung gespeichert. Bei Änderungen Nachweise erneut prüfen.');};
+ const save=()=>{if(choice!=='OFFEN'&&!rationale.trim()){setMsg('Menschliche Auswahl begründen.');return;}const snapshot=createBuildingVersion(project,building,draft,extras,state.currentUser.name,choice,rationale,crypto.randomUUID(),new Date().toISOString());updateBuilding(project.id,building.id,{buildingDecision:{site,draft:snapshot.draft,extras:snapshot.extras,context:snapshot.context,versionId:snapshot.id},buildingDecisionHistory:[...(building.buildingDecisionHistory??[]),snapshot]},'QA-08 Gebäudeentscheidungsstand v'+snapshot.version+' gespeichert; Planungsentwurf, keine Fachfreigabe.');setMsg('Version '+snapshot.version+' mit Restkosten und Ergebnissen gespeichert.');};
  const exportJson=()=>{const blob=new Blob([JSON.stringify({projectId:project.id,buildingId:building.id,isDemo:project.isDemo,site,createdAt:new Date().toISOString(),draft,extras,results,rank,notice:'Planungsvergleich, keine Fachfreigabe'},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Gebaeudeentscheidung.json';a.click();URL.revokeObjectURL(url);};
  const variantFields=([['coverage','Vollständiger Leistungsumfang / Restkosten ohne Überschneidungen (inkl. noch nicht erfasster Bauteile)'],['reserve','Risikoreserve %'],['reserveSource','Reservebegründung'],['maintenance','Wartung €/Jahr netto'],['maintenanceSource','Wartungsquelle'],['residual','Restwert am Ende € netto'],['residualSource','Restwertquelle'],['life','Nutzungsdauer ab Maßnahme (Jahre)'],['lifeSource','Nutzungsdauer / Fachnachweis'],['eventsBasis','Ersatz- und End-of-life-Plan (auch dokumentierter Nullbedarf)'],['energySource','Energieprognose / Nutzungsäquivalenz'],['carbon','Initiale THG kg CO₂e (ohne Betrieb und spätere Ereignisse)'],['carbonSource','LCA-Datensätze / Module / Bilanzabgrenzung'],['preserved','Im Gebäude erhaltener Bestand kg'],['reuse','Ausgebaut zur direkten Wiederverwendung kg (Nichtabfall)'],['recycle','Abfall zum Recycling kg'],['recovery','Abfall sonstige Verwertung kg'],['disposal','Abfall Beseitigung kg'],['newMaterial','Neu eingebrachte Materialmasse kg'],['flowSource','Massenbilanz / Abnehmer / fachliche Stoffbewertung']] as const);
  return <section className="space-y-4 border rounded bg-white p-5"><header className="bg-[#063D2F] text-white rounded p-4"><p className="text-xs text-[#E5C780]">QA-07 · {project.isDemo?'DEMO':'REAL'} · Planungsvergleich</p><h2 className="text-xl font-bold">Building Decision Intelligence</h2><p>Vier Gebäudealternativen auf vergleichbarer Basis. Keine automatische Fach- oder Abrissfreigabe.</p></header>
@@ -48,6 +50,6 @@ function DecisionForm({extras}:{extras:PriceRow[][]}){
  <p className="text-xs">Min-Max-Normalisierung unter geeigneten Alternativen; geringere LCC/THG/Energie/Abfall, höherer Erhalt bevorzugt. Gleichwerte erhalten gleiche Punkte. Gewichtung ist eine änderbare Planungsannahme, nicht validierte Präferenz.</p>
  <div className="bg-[#F7F5EF] rounded p-3"><strong>{rank.winner?'Rechnerisch bevorzugt: '+rank.winner:'Keine eindeutige Empfehlung'}</strong><p>{rank.reason}</p>{rank.rows.map(row=><div key={row.name} className="text-xs border-t mt-2 pt-2">{row.name}: {row.score.toFixed(2)} / 100 · {METRICS.map(k=>names[k]+' '+row.contributions[k].toFixed(1)).join(' | ')}</div>)}</div>
  <details open><summary className="font-semibold text-sm">Offene Nachweise der ausgewählten Variante ({r.issues.length})</summary><ul className="list-disc pl-5 text-xs">{r.issues.map(x=><li key={x}>{x}</li>)}</ul></details>
- <div className="flex flex-wrap gap-2"><button className={btn} onClick={save}>Vergleich im Gebäude speichern</button><button className={btn} onClick={exportJson}>Entscheidungsnachweis JSON</button></div>{msg&&<p role="status">{msg}</p>}
+ <div className="grid sm:grid-cols-2 gap-2"><label className="text-xs">Menschliche Auswahl (Entwurf)<select className={field} value={choice} onChange={e=>setChoice(e.target.value)}><option>OFFEN</option>{BUILDING_OPTIONS.map(n=><option key={n}>{n}</option>)}</select></label><label className="text-xs">Begründung / Abweichung vom MCDA<input className={field} value={rationale} onChange={e=>setRationale(e.target.value)}/></label></div><div className="flex flex-wrap gap-2"><button className={btn} onClick={save}>Vergleich als neue Version speichern</button><button className={btn} onClick={exportJson}>Entscheidungsnachweis JSON</button></div>{msg&&<p role="status">{msg}</p>}
  <p className="text-xs"><a className="underline" href="https://www.qng.info/qng/qng-siegeldokumente/" target="_blank" rel="noreferrer">QNG Bilanzierungsregeln</a> · <a className="underline" href="https://www.bnb-nachhaltigesbauen.de/austausch/weitere-arbeitshilfen-und-informationsquellen/" target="_blank" rel="noreferrer">BNB Nutzungsdauern</a> · <a className="underline" href="https://www.gesetze-im-internet.de/krwg/__6.html" target="_blank" rel="noreferrer">KrWG</a> · <a className="underline" href="https://www.gesetze-im-internet.de/geg/" target="_blank" rel="noreferrer">Gebäudeenergierecht</a></p></section>;
 }
