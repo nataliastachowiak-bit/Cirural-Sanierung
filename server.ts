@@ -9,7 +9,7 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import { z } from 'zod';
 import { genesisCsvValid } from './src/engine/economics';
-import { imagePayload,validateScanOutput,MAX_SCAN_BYTES } from './src/engine/scanner';
+import { imagePayload,validateScanOutput,MAX_SCAN_BYTES,validateDocumentInput,validateDocumentOutput } from './src/engine/scanner';
 import { RISK_SOURCES, type RiskKey } from './src/engine/siteRisk';
 import { normalizeMatches, selectAddressBuilding, type OsmElement } from './src/engine/gis';
 
@@ -401,8 +401,8 @@ ${langInstruction}`,
   // Gemini AI Route 3: Document Intelligence Extraction
   app.post('/api/ai/document-extract', async (req: Request, res: Response) => {
     const parsed = DocumentExtractSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Ungültige Dokument-Anfrage' });
+    if (!parsed.success || !validateDocumentInput(parsed.data)) {
+      res.status(400).json({ error: 'Ungültige Dokument-Anfrage: Format, Inhalt und Größenlimit prüfen.' });
       return;
     }
     const ai = getAiClient();
@@ -458,11 +458,9 @@ ${langRule}`,
         },
       });
 
-      const data = JSON.parse((response.text ?? '{}').trim());
-      res.json({
-        status: 'SOURCE_DATA',
-        ...data,
-      });
+      const data = validateDocumentOutput(JSON.parse((response.text ?? '{}').trim()));
+      if(!data){res.status(502).json({error:'Ungültige KI-Dokumentantwort. Keine Übernahme.'});return;}
+      res.json({...data,model:safeModel(process.env.GEMINI_TEXT_MODEL),analyzedAt:new Date().toISOString()});
     } catch (error) {
       res.status(502).json({
         error: 'Dokumentextraktion fehlgeschlagen',
