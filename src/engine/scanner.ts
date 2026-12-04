@@ -28,6 +28,7 @@ export const ScanOutputSchema=z.object({
 });
 export type ScanOutput=z.infer<typeof ScanOutputSchema>;
 export function validateScanOutput(input:unknown,count:number){
+ if(!Number.isInteger(count)||count<1||count>MAX_SCAN_FILES)return null;
  const parsed=ScanOutputSchema.safeParse(input);if(!parsed.success)return null;
  const d=parsed.data;const indices=d.imageObservations.map(x=>x.imageIndex);
  if(indices.length!==count||new Set(indices).size!==count||indices.some(i=>i>count))return null;
@@ -37,6 +38,7 @@ export function canSuggest(d:ScanOutput){return d.sameComponent==='LIKELY_SAME'&
 export function validateMeasuredGeometry(length:string,height:string,opening:string){
  const inputs=[length,height,opening];if(inputs.some(x=>!x.trim()))return null;
  const [l,h,o]=inputs.map(x=>Number(x.replace(',','.')));
- if(![l,h,o].every(Number.isFinite)||l<=0||h<=0||o<0||o>l*h)return null;
+ const area=l*h;
+ if(![l,h,o,area].every(Number.isFinite)||l<=0||h<=0||area<=0||o<0||o>area)return null;
  return {lengthM:l,heightM:h,openingAreaM2:o};
 }
