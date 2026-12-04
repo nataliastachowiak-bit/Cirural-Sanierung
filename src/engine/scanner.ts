@@ -42,3 +42,34 @@ export function validateMeasuredGeometry(length:string,height:string,opening:str
  if(![l,h,o,area].every(Number.isFinite)||l<=0||h<=0||area<=0||o<0||o>area)return null;
  return {lengthM:l,heightM:h,openingAreaM2:o};
 }
+
+
+// Document extraction is always an unverified AI hypothesis, never source evidence.
+export const MAX_DOCUMENT_TEXT=40000;
+export function validateDocumentInput(input:{mimeType?:string;fileBase64?:string;textContent?:string}){
+ const {mimeType,fileBase64,textContent}=input;
+ if(mimeType==='text/plain'||mimeType==='text/csv'){
+   return fileBase64===undefined&&typeof textContent==='string'&&textContent.trim().length>0&&textContent.length<=MAX_DOCUMENT_TEXT&&new TextEncoder().encode(textContent).length<=MAX_SCAN_BYTES;
+ }
+ if(typeof fileBase64!=='string'||textContent!==undefined)return false;
+ if(mimeType==='image/jpeg'||mimeType==='image/png')return imagePayload(fileBase64,mimeType)!==null;
+ if(mimeType!=='application/pdf'||!fileBase64.startsWith('data:application/pdf;base64,'))return false;
+ const b64=fileBase64.slice('data:application/pdf;base64,'.length);
+ if(!b64||b64.length>Math.ceil(MAX_SCAN_BYTES/3)*4||b64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(b64))return false;
+ const bytes=b64.length*3/4-(b64.endsWith('==')?2:b64.endsWith('=')?1:0);
+ if(bytes<8||bytes>MAX_SCAN_BYTES)return false;
+ try{return atob(b64.slice(0,16)).startsWith('%PDF-');}catch{return false;}
+}
+const DocItemSchema=z.object({
+ field:z.string().trim().min(1).max(300),
+ value:z.string().max(2000),
+ unit:z.string().max(100).optional(),
+ pageRef:z.string().max(200).optional(),
+ legibility:z.enum(['CLEAR','AMBIGUOUS','ILLEGIBLE'])
+});
+const DocOutputSchema=z.object({summary:z.string().max(8000),extractedItems:z.array(DocItemSchema).max(100)});
+export function validateDocumentOutput(input:unknown){
+ const parsed=DocOutputSchema.safeParse(input);
+ if(!parsed.success)return null;
+ return {summary:parsed.data.summary,extractedItems:parsed.data.extractedItems.map(item=>({...item,value:item.legibility==='CLEAR'&&item.value.trim()?item.value:'UNKNOWN'})),status:'AI_HYPOTHESIS' as const};
+}
