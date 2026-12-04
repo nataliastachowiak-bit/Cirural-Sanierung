@@ -16,7 +16,7 @@ let commit = 'UNKNOWN';
 try { commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(); } catch {}
 const startedAt = new Date().toISOString();
 const rows = [];
-const record = (id, status, evidence={}) => rows.push({id,status,at:new Date().toISOString(),...evidence});
+const record = (id, status, evidence={}) => rows.push({...evidence,id,status,at:new Date().toISOString()});
 async function call(path, body) {
   try {
     const response = await fetch(new URL(path,base),{
@@ -31,7 +31,7 @@ async function call(path, body) {
     return {http:response.status,data,contentType:response.headers.get('content-type')||''};
   }catch(e){return {error:e.name};}
 }
-const summarize = r => ({http:r.http??null,contentType:r.contentType??null,status:r.data?.status??r.data?.osmStatus??null,retrievedAt:r.data?.retrievedAt??null,message:typeof r.data?.message==='string'?r.data.message.slice(0,250):null,error:r.error??null});
+const summarize = r => ({http:r.http??null,contentType:r.contentType??null,providerStatus:r.data?.status??r.data?.osmStatus??null,retrievedAt:r.data?.retrievedAt??null,message:typeof r.data?.message==='string'?r.data.message.slice(0,250):null,error:r.error??null});
 const blocked = r => r.error || [429,502,503,504].includes(r.http);
 function check(id,r,pass){
   record(id,pass(r)?'PASS':blocked(r)?'BLOCKED':'FAIL',summarize(r));
