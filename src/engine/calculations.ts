@@ -52,14 +52,19 @@ export function convertLengthToMeters(value: number, unit: LengthUnit): { meters
   }
 }
 
+// Reject overflow and values beyond the safe integer range at the displayed precision.
+function safeQuantityRound(value:number,decimals:number):number|null{
+  const scaled=(value+Number.EPSILON)*10**decimals;
+  return Number.isFinite(value)&&Number.isSafeInteger(Math.round(scaled))?roundTo(value,decimals):null;
+}
 export function calculateComponentQuantities(component: Component): ComponentQuantityResult {
   const errors: string[] = [];
   const traces: CalculationTrace[] = [];
 
   const { lengthM, heightM, openingAreaM2, quantityCount, manualOverrideGrossAreaM2 } = component.dimensions;
 
-  if (!Number.isFinite(quantityCount) || quantityCount <= 0) {
-    errors.push('Anzahl der Bauteile muss größer als 0 sein.');
+  if (!Number.isSafeInteger(quantityCount) || quantityCount <= 0) {
+    errors.push('Anzahl der Bauteile muss eine positive, sicher darstellbare Ganzzahl sein.');
   }
   if (!Number.isFinite(lengthM) || lengthM < 0 || !Number.isFinite(heightM) || heightM < 0) {
     errors.push('Länge und Höhe dürfen nicht negativ sein.');
@@ -75,10 +80,11 @@ export function calculateComponentQuantities(component: Component): ComponentQua
   if (errors.length === 0) {
     grossAreaSingle =
       manualOverrideGrossAreaM2 !== undefined
-        ? roundTo(manualOverrideGrossAreaM2, 4)
-        : roundTo(lengthM * heightM, 4);
+        ? safeQuantityRound(manualOverrideGrossAreaM2, 4)
+        : safeQuantityRound(lengthM * heightM, 4);
+    if(grossAreaSingle===null)errors.push('Bruttofläche außerhalb des sicheren Rechenbereichs.');
 
-    traces.push({
+    if(grossAreaSingle!==null)traces.push({
       id: `trace-gross-${component.id}`,
       label: 'Bruttofläche (je Bauteil)',
       formula:
@@ -139,8 +145,12 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     };
   }
 
-  const totalGrossAreaM2 = roundTo(grossAreaSingle * quantityCount, 4);
-  const totalNetAreaM2 = roundTo(netAreaSingle * quantityCount, 4);
+  const totalGrossAreaM2 = safeQuantityRound(grossAreaSingle * quantityCount, 4);
+  const totalNetAreaM2 = safeQuantityRound(netAreaSingle * quantityCount, 4);
+  if(totalGrossAreaM2===null||totalNetAreaM2===null){
+    errors.push('Gesamtfläche außerhalb des sicheren Rechenbereichs.');
+    return {valid:false,errors,grossAreaSingleM2:grossAreaSingle,netAreaSingleM2:netAreaSingle,totalGrossAreaM2:null,totalNetAreaM2:null,totalVolumeM3:null,totalMassKg:null,massCompleteness:'UNKNOWN',layerResults:[],traces};
+  }
 
   if (quantityCount !== 1) {
     traces.push({
@@ -186,7 +196,12 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     }
 
     const thicknessM = conv.meters;
-    const volumeM3 = roundTo(totalNetAreaM2 * thicknessM, 5);
+    const volumeM3 = safeQuantityRound(totalNetAreaM2 * thicknessM, 5);
+    if(volumeM3===null){
+      const warning='Volumen außerhalb des sicheren Rechenbereichs.';
+      errors.push(layer.materialName+': '+warning);layerWarnings.push(warning);missingMassLayers++;
+      return {layerId:layer.id,materialName:layer.materialName,thicknessM,volumeM3:null,massKg:null,gwpTotalKgCo2e:null,warnings:layerWarnings,traces:layerTraces};
+    }
     hasAnyValidVolume = true;
     totalVolumeM3 += volumeM3;
 
@@ -215,7 +230,7 @@ export function calculateComponentQuantities(component: Component): ComponentQua
       layer.densityKgM3 === undefined ||
       !Number.isFinite(layer.densityKgM3) ||
       layer.densityKgM3 <= 0 ||
-      layer.densityStatus === 'UNKNOWN'
+      !['VERIFIED','SOURCE_DATA','USER_PROVIDED','CALCULATED'].includes(layer.densityStatus)
     ) {
       missingMassLayers++;
       layerWarnings.push(
@@ -235,9 +250,13 @@ export function calculateComponentQuantities(component: Component): ComponentQua
         warnings: layerWarnings,
       });
     } else {
-      massKg = roundTo(volumeM3 * layer.densityKgM3, 2);
-      totalMassKg += massKg;
-      validMassLayers++;
+      massKg = safeQuantityRound(volumeM3 * layer.densityKgM3, 2);
+      if(massKg===null){
+        const warning='Masse außerhalb des sicheren Rechenbereichs.';
+        errors.push(layer.materialName+': '+warning);layerWarnings.push(warning);missingMassLayers++;
+      }else{
+        totalMassKg += massKg;validMassLayers++;
+      }
       layerTraces.push({
         id: `trace-mass-${layer.id}`,
         label: `Masse (${layer.materialName})`,
@@ -248,15 +267,16 @@ export function calculateComponentQuantities(component: Component): ComponentQua
         ],
         result: massKg,
         unit: 'kg',
-        status: 'CALCULATED',
-        warnings: [],
+        status: massKg===null?'UNKNOWN':'CALCULATED',
+        warnings: massKg===null?layerWarnings:[],
       });
     }
 
     let gwpTotalKgCo2e: number | null = null;
     const documentedFactor=epdFactor(layer.epdEvidence);
     if (massKg !== null && documentedFactor !== null) {
-      gwpTotalKgCo2e = roundTo(massKg * documentedFactor, 2);
+      gwpTotalKgCo2e = safeQuantityRound(massKg * documentedFactor, 2);
+      if(gwpTotalKgCo2e===null){const warning='GWP außerhalb des sicheren Rechenbereichs.';errors.push(layer.materialName+': '+warning);layerWarnings.push(warning);}
     } else { layerWarnings.push('GWP UNKNOWN – gültiger, zugeordneter EPD-/ÖKOBAUDAT-Datensatz erforderlich.'); }
 
     return {
@@ -271,8 +291,12 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     };
   });
 
+  const roundedMass=validMassLayers>0?safeQuantityRound(totalMassKg,2):null;
+  const roundedVolume=hasAnyValidVolume?safeQuantityRound(totalVolumeM3,5):null;
+  if(validMassLayers>0&&roundedMass===null)errors.push('Gesamtmasse außerhalb des sicheren Rechenbereichs.');
+  if(hasAnyValidVolume&&roundedVolume===null)errors.push('Gesamtvolumen außerhalb des sicheren Rechenbereichs.');
   const massCompleteness: ComponentQuantityResult['massCompleteness'] =
-    component.layers.length === 0 || validMassLayers === 0
+    roundedMass===null || component.layers.length === 0 || validMassLayers === 0
       ? 'UNKNOWN'
       : missingMassLayers === 0
       ? 'COMPLETE'
@@ -285,8 +309,8 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     netAreaSingleM2: netAreaSingle,
     totalGrossAreaM2,
     totalNetAreaM2,
-    totalVolumeM3: hasAnyValidVolume ? roundTo(totalVolumeM3, 5) : null,
-    totalMassKg: validMassLayers > 0 ? roundTo(totalMassKg, 2) : null,
+    totalVolumeM3: roundedVolume,
+    totalMassKg: roundedMass,
     massCompleteness,
     layerResults,
     traces,
