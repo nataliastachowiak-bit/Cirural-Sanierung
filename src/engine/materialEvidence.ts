@@ -28,7 +28,7 @@ export type HazardEvidence={hazard:HazardKey;scope:string;installationYear:numbe
 export type EpdEvidence={datasetId:string;version:string;source:string;date:string;validUntil:string;productScope:string;standard:'A1'|'A2';module:'A1-A3';indicator:'GWP-total'|'GWP';unit:'kg';factor:string;reviewer:string};
 export type PhysicalEvidence={composition:string;density:string;conductivity:string;source:string;date:string};
 export type CircularEvidence={route:'REUSE'|'RECYCLE'|'DISPOSAL'|'UNKNOWN';separation:string;condition:string;acceptance:string;hazardReview:string;reviewer:string;date:string};
-export function validDate(s:string){const d=Date.parse(s+'T00:00:00Z');return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(d)&&new Date(d).toISOString().slice(0,10)===s;}
+export function validDate(s:string){if(typeof s!=='string')return false;const d=Date.parse(s+'T00:00:00Z');return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(d)&&new Date(d).toISOString().slice(0,10)===s;}
 export function pastDate(s:string){return validDate(s)&&Date.parse(s+'T00:00:00Z')<=Date.now();}
 const present=(...s:string[])=>s.every(x=>typeof x==='string'&&x.trim().length>0);
 export function yearHint(h:HazardKey,year:number|null,source:string,buildingYear:number|null){
@@ -38,12 +38,16 @@ export function yearHint(h:HazardKey,year:number|null,source:string,buildingYear
  if(h==='kmf')return prefix+(y===null?'Alte Mineralwolle nicht ausgeschlossen.':y<1996?'Bei Mineralwolle vor 1996 grundsätzlich alte Mineralwolle annehmen.':y<=2000?'Übergangszeit bis 1.6.2000: Produkt- und Datumsnachweis erforderlich.':'Produktnachweis prüfen; Jahr allein ist kein Freigabebeleg.');
  return prefix+'Historische Anwendung und Produkt-/Schichtnachweise prüfen; keine Altersgrenze als Entwarnung.';
 }
-export function labDocumented(e:HazardEvidence){return e.result!=='UNKNOWN'&&present(e.scope,e.report,e.lab,e.method,e.finding)&&pastDate(e.date)&&(e.result!=='NOT_DETECTED'||present(e.limit));}
-export function wasteDocumented(e:HazardEvidence){return /^\d{2} \d{2} \d{2}\*?$/.test(e.wasteCode.trim())&&present(e.scope,e.wasteBasis,e.reviewer)&&labDocumented(e)&&e.result!=='INCONCLUSIVE';}
+export function labDocumented(e:HazardEvidence){return !!e&&Object.prototype.hasOwnProperty.call(HAZARDS,e.hazard)&&['DETECTED','NOT_DETECTED','INCONCLUSIVE'].includes(e.result)&&present(e.scope,e.report,e.lab,e.method,e.finding)&&pastDate(e.date)&&(e.result!=='NOT_DETECTED'||present(e.limit));}
+export function wasteDocumented(e:HazardEvidence){return !!e&&typeof e.wasteCode==='string'&&/^\d{2} \d{2} \d{2}\*?$/.test(e.wasteCode.trim())&&present(e.scope,e.wasteBasis,e.reviewer)&&labDocumented(e)&&e.result!=='INCONCLUSIVE';}
 export function finiteNumber(s:string){if(typeof s!=='string'||!s.trim()||!/^[-+]?\d+(?:[.,]\d+)?(?:e[-+]?\d+)?$/i.test(s.trim()))return null;const n=Number(s.replace(',','.'));return Number.isFinite(n)?n:null;}
-export function validPhysical(e:PhysicalEvidence){const d=finiteNumber(e.density),k=finiteNumber(e.conductivity);return present(e.source)&&pastDate(e.date)&&(!e.density.trim()||d!==null&&d>0)&&(!e.conductivity.trim()||k!==null&&k>0)&&!!(e.composition.trim()||e.density.trim()||e.conductivity.trim());}
+export function validPhysical(e:PhysicalEvidence){if(!e||![e.density,e.conductivity,e.composition].every(x=>typeof x==='string'))return false;const d=finiteNumber(e.density),k=finiteNumber(e.conductivity);return present(e.source)&&pastDate(e.date)&&(!e.density.trim()||d!==null&&d>0)&&(!e.conductivity.trim()||k!==null&&k>0)&&!!(e.composition.trim()||e.density.trim()||e.conductivity.trim());}
 export function validEpd(e:EpdEvidence|undefined){return !!e&&present(e.datasetId,e.version,e.source,e.productScope,e.reviewer)&&pastDate(e.date)&&validDate(e.validUntil)&&e.validUntil>=new Date().toISOString().slice(0,10)&&e.module==='A1-A3'&&e.unit==='kg'&&((e.standard==='A2'&&e.indicator==='GWP-total')||(e.standard==='A1'&&e.indicator==='GWP'))&&finiteNumber(e.factor)!==null;}
 export function epdFactor(e:EpdEvidence|undefined){return validEpd(e)?finiteNumber(e!.factor):null;}
-export function circularDocumented(e:CircularEvidence|undefined){return !!e&&e.route!=='UNKNOWN'&&present(e.separation,e.condition,e.acceptance,e.hazardReview,e.reviewer)&&pastDate(e.date);}
+export function circularDocumented(e:CircularEvidence|undefined){return !!e&&['REUSE','RECYCLE','DISPOSAL'].includes(e.route)&&present(e.separation,e.condition,e.acceptance,e.hazardReview,e.reviewer)&&pastDate(e.date);}
 export function hazardCostRows(h:HazardKey,scope:string):PriceRow[]{return [{id:'qa05-'+h+'-'+encodeURIComponent(scope),category:'TESTING',label:HAZARDS[h].label+' – fachkundige Erkundung / Labor ('+scope+')',unit:'Psch',quantity:'',price:'',source:'',date:'',region:'',uncertainty:''}];}
 export function appendHazardCosts(rows:PriceRow[],h:HazardKey,scope:string){const ids=new Set(rows.map(r=>r.id));return [...rows,...hazardCostRows(h,scope).filter(r=>!ids.has(r.id))];}
+
+// Scope is part of the evidence identity; a negative report for one layer never replaces another.
+export function hazardEvidenceKey(e:Pick<HazardEvidence,'hazard'|'scope'>){return e.hazard+'|'+e.scope.trim().toLowerCase().replace(/\s+/g,' ');}
+export function upsertHazardEvidence(rows:HazardEvidence[],e:HazardEvidence){const key=hazardEvidenceKey(e);return [...rows.filter(row=>hazardEvidenceKey(row)!==key),e];}
