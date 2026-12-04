@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {MAX_SCAN_BYTES,MAX_SCAN_FILES,validImageMime,validatePhotos,validateScanOutput,canSuggest,validateMeasuredGeometry,type ScanOutput} from '../engine/scanner';
+import {MAX_SCAN_BYTES,MAX_SCAN_FILES,validImageMime,validatePhotos,validateScanOutput,canSuggest,validateMeasuredGeometry,validateDocumentInput,validateDocumentOutput,MAX_DOCUMENT_TEXT,type ScanOutput} from '../engine/scanner';
 import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
@@ -17,6 +17,15 @@ import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import type { Component, ComponentCategory } from '../types/resourceloop';
 
 type ScanResultState=ScanOutput&{model:string;analyzedAt:string};
+
+// Local decoding before any external transmission. Signature checks remain separate.
+async function decodeLocalImage(blob:Blob){
+  if(typeof createImageBitmap!=='function')throw new Error('Lokale Bilddekodierung in diesem Browser nicht verfügbar.');
+  const bitmap=await createImageBitmap(blob);
+  try{
+    if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>24_000_000)throw new Error('Bildabmessungen ungültig oder über 24 Megapixel.');
+  }finally{bitmap.close();}
+}
 
 export const SmartScannerView: React.FC = () => {
   const { activeProject, activeBuilding, addComponent, addDocument, setActiveNav, language, logAudit, state } =
@@ -48,6 +57,8 @@ export const SmartScannerView: React.FC = () => {
   const [sendConsent,setSendConsent]=useState(false);
   const [uploading,setUploading]=useState(false);
   const scanSeq=useRef(0);
+  const docSeq=useRef(0);
+  const docAbort=useRef<AbortController|null>(null);
   const contextKey=activeProject?.id+'|'+activeBuilding?.id;
   const currentContext=useRef(contextKey);currentContext.current=contextKey;
   const [compConfirmedMsg, setCompConfirmedMsg] = useState<string | null>(null);
@@ -84,7 +95,7 @@ export const SmartScannerView: React.FC = () => {
     extractedItems: Array<{ field: string; value: string; unit?: string; pageRef?: string; legibility: 'CLEAR' | 'AMBIGUOUS' | 'ILLEGIBLE' }>;
   } | null>(null);
 
-  useEffect(()=>{scanSeq.current++;setPhotos([]);setScanResult(null);setScanError(null);setCompName('');setCompCategory('CUSTOM');setCompManufacturer('');setCompLength('');setCompHeight('');setCompOpening('');setConfirmed(false);setConfirmedNote('');setMeasurementSource('');setSendConsent(false);setScanning(false);setUploading(false);setCompConfirmedMsg(null);setUserHint('');setQrCodeText('');setWorkbook(null);setSheetRows([]);setDocResult(null);setScaleCalibrated(false);streamRef.current?.getTracks().forEach(t=>t.stop());streamRef.current=null;setCameraActive(false);return()=>{scanSeq.current++;streamRef.current?.getTracks().forEach(t=>t.stop());};},[contextKey]);
+  useEffect(()=>{docSeq.current++;docAbort.current?.abort();setDocLoading(false);setDocError(null);scanSeq.current++;setPhotos([]);setScanResult(null);setScanError(null);setCompName('');setCompCategory('CUSTOM');setCompManufacturer('');setCompLength('');setCompHeight('');setCompOpening('');setConfirmed(false);setConfirmedNote('');setMeasurementSource('');setSendConsent(false);setScanning(false);setUploading(false);setCompConfirmedMsg(null);setUserHint('');setQrCodeText('');setWorkbook(null);setSheetRows([]);setDocResult(null);setScaleCalibrated(false);streamRef.current?.getTracks().forEach(t=>t.stop());streamRef.current=null;setCameraActive(false);return()=>{docSeq.current++;docAbort.current?.abort();scanSeq.current++;streamRef.current?.getTracks().forEach(t=>t.stop());};},[contextKey]);
   useEffect(()=>{scanSeq.current++;setScanResult(null);setConfirmed(false);setCompConfirmedMsg(null);setScanning(false);},[photos,userHint,qrCodeText,scaleCalibrated]);
 
   if (!activeProject || !activeBuilding) {
@@ -99,7 +110,8 @@ export const SmartScannerView: React.FC = () => {
     const files=Array.from(e.target.files??[]);e.target.value='';if(!files.length)return;
     if(photos.length+files.length>MAX_SCAN_FILES||files.some(p=>!validImageMime(p.type))||files.reduce((n,p)=>n+p.size,0)>MAX_SCAN_BYTES){setScanError('Maximal vier JPEG/PNG/WebP-Aufnahmen; insgesamt 2 MiB. PDF bitte im Dokumentmodus.');return;}
     setUploading(true);setScanError(null);const context=contextKey;
-    try{const added=await Promise.all(files.map(file=>new Promise<{dataUrl:string;mimeType:string;name:string}>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve({dataUrl:String(reader.result),mimeType:file.type,name:file.name});reader.onerror=reject;reader.readAsDataURL(file);})));
+    try{for(const file of files)await decodeLocalImage(file);
+    const added=await Promise.all(files.map(file=>new Promise<{dataUrl:string;mimeType:string;name:string}>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve({dataUrl:String(reader.result),mimeType:file.type,name:file.name});reader.onerror=reject;reader.readAsDataURL(file);})));
     if(currentContext.current!==context)return;
     const next=[...photos,...added];if(!validatePhotos(next)){setScanError('Bildformat oder Gesamtgröße ungültig. Bitte Bilder verkleinern.');return;}setPhotos(next);}
     catch{if(currentContext.current===context)setScanError('Datei nicht lesbar.');}finally{if(currentContext.current===context)setUploading(false);}
@@ -146,6 +158,7 @@ export const SmartScannerView: React.FC = () => {
     if(!sendConsent||!validatePhotos(photos)){setScanError('Einwilligung zur Übermittlung und 1–4 gültige Fotos (max. 2 MiB) erforderlich.');return;}
     const op=++scanSeq.current;setScanning(true);setScanError(null);setScanResult(null);setConfirmed(false);setCompConfirmedMsg(null);
     try{
+      for(const photo of photos){await decodeLocalImage(await (await fetch(photo.dataUrl)).blob());if(op!==scanSeq.current)return;}
       const primary=photos[0];const res=await fetch('/api/ai/scan',{method:'POST',headers:{'Content-Type':'application/json','X-ResourceLoop-Consent':'acknowledged'},body:JSON.stringify({language,imageBase64:primary.dataUrl,mimeType:primary.mimeType,additionalImages:photos.slice(1).map(p=>({imageBase64:p.dataUrl,mimeType:p.mimeType})),userHint:[userHint,qrCodeText].filter(Boolean).join(' | ').slice(0,1000),scaleCalibrated:false})});
       const data=await res.json();if(op!==scanSeq.current)return;
       if(!res.ok){setScanError(data.error||'Scanner-Analyse fehlgeschlagen.');return;}
@@ -313,71 +326,37 @@ export const SmartScannerView: React.FC = () => {
 
   // Document Intelligence Handler
   const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];e.target.value='';
-    if (!file) return;
-    if(file.size>2*1024*1024||!['application/pdf','image/jpeg','image/png','text/plain','text/csv'].includes(file.type)){setDocError('Nur PDF/JPEG/PNG/Text/CSV bis 2 MiB.');return;}
+    const file=e.target.files?.[0];e.target.value='';
+    if(!file||docLoading)return;
+    const mimeType=file.type;
+    if(file.size===0||file.size>MAX_SCAN_BYTES||!['application/pdf','image/jpeg','image/png','text/plain','text/csv'].includes(mimeType)){setDocError('Nur nichtleere PDF/JPEG/PNG/Text/CSV bis 2 MiB.');return;}
     if(!window.confirm('Dokumentinhalt an Google Gemini übertragen? Nur synthetische oder freigegebene, nicht vertrauliche und nicht personenbezogene Daten verwenden.'))return;
-    setDocLoading(true);
-    setDocError(null);
-    setDocResult(null);
-
-    try {
-      const isText = file.type.includes('text') || file.name.endsWith('.csv') || file.name.endsWith('.txt');
-      let payload: Record<string, unknown> = {
-        language,
-        fileName: file.name,
-        documentType: docType,
-      };
-
-      if (isText) {
-        payload.textContent = await file.text();
-        payload.mimeType = 'text/plain';
-      } else {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-        payload.fileBase64 = dataUrl;
-        payload.mimeType = file.type.includes('pdf')
-          ? 'application/pdf'
-          : file.type.includes('png')
-          ? 'image/png'
-          : 'image/jpeg';
-      }
-
-      const res = await fetch('/api/ai/document-extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json','X-ResourceLoop-Consent':'acknowledged' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setDocError(data.error || 'Dokumentanalyse fehlgeschlagen.');
-      } else {
-        setDocResult({
-          fileName: file.name,
-          summary: data.summary || '',
-          extractedItems: data.extractedItems || [],
-        });
-        addDocument(activeProject.id, {
-          id: `doc-${Date.now()}`,
-          projectId: activeProject.id,
-          title: file.name,
-          documentType: docType,
-          fileName: file.name,
-          uploadedAt: new Date().toISOString(),
-          extractedSummary: data.summary,
-          extractedItems: data.extractedItems,
-          status: 'AI_HYPOTHESIS',
+    const op=++docSeq.current,context=contextKey,projectId=activeProject.id,documentType=docType;
+    const controller=new AbortController();docAbort.current?.abort();docAbort.current=controller;
+    const current=()=>op===docSeq.current&&context===currentContext.current&&!controller.signal.aborted;
+    setDocLoading(true);setDocError(null);setDocResult(null);
+    try{
+      const payload:{language:typeof language;fileName:string;documentType:typeof docType;mimeType:string;textContent?:string;fileBase64?:string}={language,fileName:file.name,documentType,mimeType};
+      if(mimeType==='text/plain'||mimeType==='text/csv'){
+        payload.textContent=await file.text();
+        if(payload.textContent.length>MAX_DOCUMENT_TEXT)throw Error('Textdatei zu lang (maximal 40.000 Zeichen); bitte aufteilen.');
+      }else{
+        if(mimeType.startsWith('image/'))await decodeLocalImage(file);
+        payload.fileBase64=await new Promise<string>((resolve,reject)=>{
+          const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);
         });
       }
-    } catch (err) {
-      setDocError(err instanceof Error ? err.message : 'Fehler beim Dokument-Upload');
-    } finally {
-      setDocLoading(false);
-    }
+      if(!current())return;
+      if(!validateDocumentInput(payload))throw Error('Dokumentformat, Signatur oder Inhalt ungültig.');
+      const res=await fetch('/api/ai/document-extract',{method:'POST',headers:{'Content-Type':'application/json','X-ResourceLoop-Consent':'acknowledged'},body:JSON.stringify(payload),signal:controller.signal});
+      const data=await res.json();if(!current())return;
+      if(!res.ok){setDocError(typeof data?.error==='string'?data.error:'Dokumentanalyse fehlgeschlagen.');return;}
+      const parsed=validateDocumentOutput(data);
+      if(!parsed||data?.status!=='AI_HYPOTHESIS'){setDocError('Ungültige oder nicht gekennzeichnete KI-Antwort. Keine Übernahme.');return;}
+      setDocResult({fileName:file.name,summary:parsed.summary,extractedItems:parsed.extractedItems});
+      addDocument(projectId,{id:'doc-'+crypto.randomUUID(),projectId,title:file.name,documentType,fileName:file.name,uploadedAt:new Date().toISOString(),extractedSummary:parsed.summary,extractedItems:parsed.extractedItems,status:parsed.status});
+    }catch(err){if(current())setDocError(err instanceof Error?err.message:'Fehler beim Dokument-Upload');}
+    finally{if(current()){setDocLoading(false);docAbort.current=null;}}
   };
 
   return (
@@ -885,6 +864,7 @@ export const SmartScannerView: React.FC = () => {
             <div className="flex items-center gap-2">
               <select
                 value={docType}
+                disabled={docLoading}
                 onChange={(e) => setDocType(e.target.value as typeof docType)}
                 className="px-3 py-2 text-xs border border-[#101714]/20 rounded-md bg-white"
               >
@@ -924,6 +904,8 @@ export const SmartScannerView: React.FC = () => {
             <div className="space-y-4 text-xs">
               <div className="p-3 rounded bg-[#F7F5EF] border border-[#101714]/10">
                 <div className="font-semibold text-[#101714]">{docResult.fileName}</div>
+                <TrustStatusLabel status="AI_HYPOTHESIS" />
+                <p className="mt-1 text-[#6E8276]">KI-Extraktion, nicht mit dem Original abgeglichen. Auch CLEAR bezeichnet nur Lesbarkeit, keine Verifikation.</p>
                 <p className="mt-1 text-[#101714]/85">{docResult.summary}</p>
               </div>
               <table className="w-full text-left border border-[#101714]/10">
