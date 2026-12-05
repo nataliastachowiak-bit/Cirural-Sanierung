@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.resolve(__dirname, 'data');
 const WORKSPACE_FILE = path.resolve(DATA_DIR, 'workspace.json');
 
@@ -38,10 +38,10 @@ function getAiClient(): GoogleGenAI | null {
 }
 
 const GeocodeSchema = z.object({
-  street: z.string().min(1).max(200),
+  street: z.string().trim().min(1).max(200),
   houseNumber: z.string().max(40).optional().default(''),
   postalCode: z.string().max(20).optional().default(''),
-  city: z.string().min(1).max(120),
+  city: z.string().trim().min(1).max(120),
   country: z.string().max(80).optional().default('Deutschland'),
 });
 
@@ -157,16 +157,14 @@ async function startServer() {
     )}`;
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      const signal = AbortSignal.timeout(8000);
       const response = await fetch(url, {
         headers: {
           'User-Agent': 'ResourceLoopAI-Demonstrator/1.0 (circular-renovation-platform)',
           'Accept-Language': 'de,en',
         },
-        signal: controller.signal,
+        signal,
       });
-      clearTimeout(timeout);
 
       if (!response.ok) {
         res.status(502).json({
@@ -197,13 +195,17 @@ async function startServer() {
         return;
       }
 
-      const matches = items.map((m) => ({
+      const matches = items.filter((m) => m && typeof m.lat === 'string' && m.lat.trim() && typeof m.lon === 'string' && m.lon.trim() && typeof m.display_name === 'string' && m.display_name.trim() && Number.isFinite(Number(m.lat)) && Math.abs(Number(m.lat)) <= 90 && Number.isFinite(Number(m.lon)) && Math.abs(Number(m.lon)) <= 180).map((m) => ({
         displayName: m.display_name,
         lat: Number(m.lat),
         lon: Number(m.lon),
         state: m.address?.state ?? null,
       }));
 
+      if (!matches.length) {
+        res.json({ status: 'UNAVAILABLE', source: 'OpenStreetMap Nominatim', matches: [], message: 'Keine gültigen Koordinaten verfügbar.' });
+        return;
+      }
       res.json({
         status: matches.length > 1 ? 'AMBIGUOUS' : 'VERIFIED',
         source: 'OpenStreetMap Nominatim (live)',
@@ -235,8 +237,7 @@ async function startServer() {
     const overpassQuery = `[out:json][timeout:8];(way(around:45,${lat},${lon})["building"];relation(around:45,${lat},${lon})["building"];way(around:250,${lat},${lon})["leisure"="park"];way(around:300,${lat},${lon})["waterway"];node(around:350,${lat},${lon})["public_transport"];);out tags center 12;`;
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 9000);
+      const signal = AbortSignal.timeout(9000);
       const response = await fetch('https://overpass-api.de/api/interpreter', {
         method: 'POST',
         headers: {
@@ -244,9 +245,8 @@ async function startServer() {
           'User-Agent': 'ResourceLoopAI-Demonstrator/1.0',
         },
         body: `data=${encodeURIComponent(overpassQuery)}`,
-        signal: controller.signal,
+        signal,
       });
-      clearTimeout(timeout);
 
       if (!response.ok) {
         res.status(502).json({
