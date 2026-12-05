@@ -1,3 +1,4 @@
+import { validateUpload } from './src/lib/uploadValidation';
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
@@ -388,19 +389,14 @@ ${langInstruction}`,
       return;
     }
 
-    const ai = getAiClient();
-    if (!ai) {
-      res.status(503).json({
-        error: 'GEMINI_API_KEY ist nicht konfiguriert. Bitte API-Schlüssel in Settings > Secrets hinterlegen.',
-      });
-      return;
-    }
-
     const { imageBase64, mimeType, userHint, scaleCalibrated, language } = parsed.data;
-    if (!imageBase64) {
-      res.status(400).json({ error: 'Kein Bild oder Dokument übermittelt.' });
+    const cleanBase64 = imageBase64 ? validateUpload(imageBase64, mimeType) : null;
+    if (!cleanBase64) {
+      res.status(400).json({ error: 'Ungültige oder zu große Datei.' });
       return;
     }
+    const ai = getAiClient();
+    if (!ai) { res.status(503).json({ error: 'GEMINI_API_KEY ist nicht konfiguriert.' }); return; }
 
     const langRule =
       language === 'en' ? 'Respond in English.' : language === 'pl' ? 'Respond in Polish.' : 'Antworte auf Deutsch.';
@@ -417,7 +413,6 @@ VERBINDLICHE REGELN:
 ${langRule}`;
 
     try {
-      const cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: {
@@ -458,13 +453,13 @@ ${langRule}`;
 
       const data = JSON.parse((response.text ?? '{}').trim());
       res.json({
+        ...data,
         status: 'AI_HYPOTHESIS',
         analyzedAt: new Date().toISOString(),
-        ...data,
       });
     } catch (error) {
       res.status(502).json({
-        error: error instanceof Error ? error.message : 'Multimodale Scanner-Analyse fehlgeschlagen',
+        error: 'Multimodale Scanner-Analyse fehlgeschlagen',
       });
     }
   });
@@ -476,21 +471,18 @@ ${langRule}`;
       res.status(400).json({ error: 'Ungültige Dokument-Anfrage' });
       return;
     }
-    const ai = getAiClient();
-    if (!ai) {
-      res.status(503).json({
-        error: 'GEMINI_API_KEY ist nicht konfiguriert.',
-      });
-      return;
-    }
-
     const { fileName, documentType, textContent, fileBase64, mimeType, language } = parsed.data;
+    const cleanBase64 = fileBase64 && mimeType ? validateUpload(fileBase64, mimeType) : null;
+    if ((fileBase64 && !cleanBase64) || (!cleanBase64 && !textContent?.trim())) {
+      res.status(400).json({ error: 'Ungültiger oder fehlender Dokumentinhalt.' }); return;
+    }
+    const ai = getAiClient();
+    if (!ai) { res.status(503).json({ error: 'GEMINI_API_KEY ist nicht konfiguriert.' }); return; }
     const langRule =
       language === 'en' ? 'Respond in English.' : language === 'pl' ? 'Respond in Polish.' : 'Antworte auf Deutsch.';
 
     const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
-    if (fileBase64 && mimeType && mimeType !== 'text/plain' && mimeType !== 'text/csv') {
-      const cleanBase64 = fileBase64.includes(',') ? fileBase64.split(',')[1] : fileBase64;
+    if (cleanBase64 && mimeType) {
       parts.push({ inlineData: { mimeType, data: cleanBase64 } });
     }
     parts.push({
@@ -531,12 +523,12 @@ ${langRule}`,
 
       const data = JSON.parse((response.text ?? '{}').trim());
       res.json({
-        status: 'SOURCE_DATA',
         ...data,
+        status: 'AI_HYPOTHESIS',
       });
     } catch (error) {
       res.status(502).json({
-        error: error instanceof Error ? error.message : 'Dokumentextraktion fehlgeschlagen',
+        error: 'Dokumentextraktion fehlgeschlagen',
       });
     }
   });
