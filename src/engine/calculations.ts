@@ -1,3 +1,5 @@
+import { epdFactor } from './materialEvidence';
+import { lineRange,validPriceDate,safeCents } from './economics';
 import type {
   CalculationTrace,
   Component,
@@ -50,14 +52,19 @@ export function convertLengthToMeters(value: number, unit: LengthUnit): { meters
   }
 }
 
+// Reject overflow and values beyond the safe integer range at the displayed precision.
+function safeQuantityRound(value:number,decimals:number):number|null{
+  const scaled=(value+Number.EPSILON)*10**decimals;
+  return Number.isFinite(value)&&Number.isSafeInteger(Math.round(scaled))?roundTo(value,decimals):null;
+}
 export function calculateComponentQuantities(component: Component): ComponentQuantityResult {
   const errors: string[] = [];
   const traces: CalculationTrace[] = [];
 
   const { lengthM, heightM, openingAreaM2, quantityCount, manualOverrideGrossAreaM2 } = component.dimensions;
 
-  if (!Number.isFinite(quantityCount) || quantityCount <= 0) {
-    errors.push('Anzahl der Bauteile muss größer als 0 sein.');
+  if (!Number.isSafeInteger(quantityCount) || quantityCount <= 0) {
+    errors.push('Anzahl der Bauteile muss eine positive, sicher darstellbare Ganzzahl sein.');
   }
   if (!Number.isFinite(lengthM) || lengthM < 0 || !Number.isFinite(heightM) || heightM < 0) {
     errors.push('Länge und Höhe dürfen nicht negativ sein.');
@@ -73,10 +80,11 @@ export function calculateComponentQuantities(component: Component): ComponentQua
   if (errors.length === 0) {
     grossAreaSingle =
       manualOverrideGrossAreaM2 !== undefined
-        ? roundTo(manualOverrideGrossAreaM2, 4)
-        : roundTo(lengthM * heightM, 4);
+        ? safeQuantityRound(manualOverrideGrossAreaM2, 4)
+        : safeQuantityRound(lengthM * heightM, 4);
+    if(grossAreaSingle===null)errors.push('Bruttofläche außerhalb des sicheren Rechenbereichs.');
 
-    traces.push({
+    if(grossAreaSingle!==null)traces.push({
       id: `trace-gross-${component.id}`,
       label: 'Bruttofläche (je Bauteil)',
       formula:
@@ -137,8 +145,12 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     };
   }
 
-  const totalGrossAreaM2 = roundTo(grossAreaSingle * quantityCount, 4);
-  const totalNetAreaM2 = roundTo(netAreaSingle * quantityCount, 4);
+  const totalGrossAreaM2 = safeQuantityRound(grossAreaSingle * quantityCount, 4);
+  const totalNetAreaM2 = safeQuantityRound(netAreaSingle * quantityCount, 4);
+  if(totalGrossAreaM2===null||totalNetAreaM2===null){
+    errors.push('Gesamtfläche außerhalb des sicheren Rechenbereichs.');
+    return {valid:false,errors,grossAreaSingleM2:grossAreaSingle,netAreaSingleM2:netAreaSingle,totalGrossAreaM2:null,totalNetAreaM2:null,totalVolumeM3:null,totalMassKg:null,massCompleteness:'UNKNOWN',layerResults:[],traces};
+  }
 
   if (quantityCount !== 1) {
     traces.push({
@@ -184,7 +196,12 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     }
 
     const thicknessM = conv.meters;
-    const volumeM3 = roundTo(totalNetAreaM2 * thicknessM, 5);
+    const volumeM3 = safeQuantityRound(totalNetAreaM2 * thicknessM, 5);
+    if(volumeM3===null){
+      const warning='Volumen außerhalb des sicheren Rechenbereichs.';
+      errors.push(layer.materialName+': '+warning);layerWarnings.push(warning);missingMassLayers++;
+      return {layerId:layer.id,materialName:layer.materialName,thicknessM,volumeM3:null,massKg:null,gwpTotalKgCo2e:null,warnings:layerWarnings,traces:layerTraces};
+    }
     hasAnyValidVolume = true;
     totalVolumeM3 += volumeM3;
 
@@ -213,7 +230,7 @@ export function calculateComponentQuantities(component: Component): ComponentQua
       layer.densityKgM3 === undefined ||
       !Number.isFinite(layer.densityKgM3) ||
       layer.densityKgM3 <= 0 ||
-      layer.densityStatus === 'UNKNOWN'
+      !['VERIFIED','SOURCE_DATA','USER_PROVIDED','CALCULATED'].includes(layer.densityStatus)
     ) {
       missingMassLayers++;
       layerWarnings.push(
@@ -233,9 +250,13 @@ export function calculateComponentQuantities(component: Component): ComponentQua
         warnings: layerWarnings,
       });
     } else {
-      massKg = roundTo(volumeM3 * layer.densityKgM3, 2);
-      totalMassKg += massKg;
-      validMassLayers++;
+      massKg = safeQuantityRound(volumeM3 * layer.densityKgM3, 2);
+      if(massKg===null){
+        const warning='Masse außerhalb des sicheren Rechenbereichs.';
+        errors.push(layer.materialName+': '+warning);layerWarnings.push(warning);missingMassLayers++;
+      }else{
+        totalMassKg += massKg;validMassLayers++;
+      }
       layerTraces.push({
         id: `trace-mass-${layer.id}`,
         label: `Masse (${layer.materialName})`,
@@ -246,15 +267,17 @@ export function calculateComponentQuantities(component: Component): ComponentQua
         ],
         result: massKg,
         unit: 'kg',
-        status: 'CALCULATED',
-        warnings: [],
+        status: massKg===null?'UNKNOWN':'CALCULATED',
+        warnings: massKg===null?layerWarnings:[],
       });
     }
 
     let gwpTotalKgCo2e: number | null = null;
-    if (massKg !== null && layer.gwpFactorKgCo2ePerKg !== null && layer.gwpStatus !== 'UNKNOWN') {
-      gwpTotalKgCo2e = roundTo(massKg * layer.gwpFactorKgCo2ePerKg, 2);
-    }
+    const documentedFactor=epdFactor(layer.epdEvidence);
+    if (massKg !== null && documentedFactor !== null) {
+      gwpTotalKgCo2e = safeQuantityRound(massKg * documentedFactor, 2);
+      if(gwpTotalKgCo2e===null){const warning='GWP außerhalb des sicheren Rechenbereichs.';errors.push(layer.materialName+': '+warning);layerWarnings.push(warning);}
+    } else { layerWarnings.push('GWP UNKNOWN – gültiger, zugeordneter EPD-/ÖKOBAUDAT-Datensatz erforderlich.'); }
 
     return {
       layerId: layer.id,
@@ -268,8 +291,12 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     };
   });
 
+  const roundedMass=validMassLayers>0?safeQuantityRound(totalMassKg,2):null;
+  const roundedVolume=hasAnyValidVolume?safeQuantityRound(totalVolumeM3,5):null;
+  if(validMassLayers>0&&roundedMass===null)errors.push('Gesamtmasse außerhalb des sicheren Rechenbereichs.');
+  if(hasAnyValidVolume&&roundedVolume===null)errors.push('Gesamtvolumen außerhalb des sicheren Rechenbereichs.');
   const massCompleteness: ComponentQuantityResult['massCompleteness'] =
-    component.layers.length === 0 || validMassLayers === 0
+    roundedMass===null || component.layers.length === 0 || validMassLayers === 0
       ? 'UNKNOWN'
       : missingMassLayers === 0
       ? 'COMPLETE'
@@ -282,8 +309,8 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     netAreaSingleM2: netAreaSingle,
     totalGrossAreaM2,
     totalNetAreaM2,
-    totalVolumeM3: hasAnyValidVolume ? roundTo(totalVolumeM3, 5) : null,
-    totalMassKg: validMassLayers > 0 ? roundTo(totalMassKg, 2) : null,
+    totalVolumeM3: roundedVolume,
+    totalMassKg: roundedMass,
     massCompleteness,
     layerResults,
     traces,
@@ -294,7 +321,7 @@ export interface ScenarioCostSummary {
   totalNetEur: number | null;
   totalGrossEur: number | null;
   vatAmountEur: number | null;
-  knownNetSumEur: number;
+  knownNetSumEur: number | null;
   missingPositionsCount: number;
   missingPositionsLabels: string[];
   completenessPct: number;
@@ -317,16 +344,23 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
   const missingLabels: string[] = [];
   let lowSum = 0;
   let highSum = 0;
+  let rangesComplete=true;
+  const itemCounts=new Map<string,number>();
+  for(const item of scenario.costItems)itemCounts.set(item.id,(itemCounts.get(item.id)??0)+1);
 
   const itemBreakdown = scenario.costItems.map((item) => {
-    const validQty = item.quantity !== null && Number.isFinite(item.quantity) && item.quantity >= 0;
+    const duplicate=(itemCounts.get(item.id)??0)>1;
+    const validQty = !duplicate && !!item.id?.trim() && !!item.label?.trim() && !!item.unit?.trim() && item.quantity !== null && Number.isFinite(item.quantity) && item.quantity >= 0;
     const validPrice =
       item.unitPriceNetEur !== null &&
       Number.isFinite(item.unitPriceNetEur) &&
       item.unitPriceNetEur >= 0 &&
-      item.status !== 'UNKNOWN';
+      ['VERIFIED','SOURCE_DATA','USER_PROVIDED','CALCULATED'].includes(item.status) &&
+      !!item.sourceNote?.trim() && (!item.priceDate||validPriceDate(item.priceDate)) &&
+      Number.isFinite((item.quantity??0)*item.unitPriceNetEur);
 
-    if (!validQty || !validPrice) {
+    const lineNet=validQty&&validPrice?safeCents((item.quantity as number)*(item.unitPriceNetEur as number)):null;
+    if (lineNet===null) {
       missingCount++;
       missingLabels.push(item.label);
       return {
@@ -336,11 +370,9 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
       };
     }
 
-    const lineNet = roundTo((item.quantity as number) * (item.unitPriceNetEur as number), 2);
     knownNetSum += lineNet;
-    const delta = (item.uncertaintyPct ?? 0) / 100;
-    lowSum += lineNet * (1 - delta);
-    highSum += lineNet * (1 + delta);
+    const range=lineRange(lineNet,item.uncertaintyPct);
+    if(range){lowSum+=range.low;highSum+=range.high;}else rangesComplete=false;
 
     return {
       item,
@@ -351,18 +383,24 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
 
   const totalCount = scenario.costItems.length;
   const completenessPct = totalCount === 0 ? 0 : Math.round(((totalCount - missingCount) / totalCount) * 100);
-  const isComplete = totalCount > 0 && missingCount === 0;
+  const knownTotal=safeCents(knownNetSum);
+  if(knownTotal===null)missingLabels.push('Teilsumme außerhalb des sicheren Rechenbereichs');
+  const isComplete = totalCount > 0 && missingCount === 0 && knownTotal!==null;
 
-  const totalNetEur = isComplete ? roundTo(knownNetSum, 2) : null;
-  const vatAmountEur = totalNetEur !== null ? roundTo(totalNetEur * (scenario.vatRatePct / 100), 2) : null;
-  const totalGrossEur = totalNetEur !== null && vatAmountEur !== null ? roundTo(totalNetEur + vatAmountEur, 2) : null;
+  const totalNetEur = isComplete ? knownTotal : null;
+  const vatAmountEur = totalNetEur !== null && Number.isFinite(scenario.vatRatePct) && scenario.vatRatePct>=0 && scenario.vatRatePct<=100 ? safeCents(totalNetEur * (scenario.vatRatePct / 100)) : null;
+  const totalGrossEur = totalNetEur !== null && vatAmountEur !== null ? safeCents(totalNetEur + vatAmountEur) : null;
 
   // Optional Lifecycle Cost: CapEx + PV(annualMaintenance) - PV(residualValue)
   let lifecycleCostNetEur: number | null = null;
   if (
     totalNetEur !== null &&
     scenario.annualMaintenanceEur !== null &&
-    scenario.analysisHorizonYears > 0
+    scenario.documentedResidualValueEur !== null &&
+    Number.isFinite(scenario.annualMaintenanceEur) && scenario.annualMaintenanceEur>=0 &&
+    Number.isFinite(scenario.documentedResidualValueEur) && scenario.documentedResidualValueEur>=0 &&
+    Number.isFinite(scenario.discountRatePct) && scenario.discountRatePct>=0 && scenario.discountRatePct<=100 &&
+    Number.isInteger(scenario.analysisHorizonYears) && scenario.analysisHorizonYears > 0 && scenario.analysisHorizonYears<=100
   ) {
     const r = scenario.discountRatePct / 100;
     const n = scenario.analysisHorizonYears;
@@ -374,22 +412,22 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
       scenario.documentedResidualValueEur !== null
         ? scenario.documentedResidualValueEur / Math.pow(1 + r, n)
         : 0;
-    lifecycleCostNetEur = roundTo(totalNetEur + pvMaint - pvResidual, 2);
+    lifecycleCostNetEur = safeCents(totalNetEur + pvMaint - pvResidual);
   }
 
   return {
     totalNetEur,
     totalGrossEur,
     vatAmountEur,
-    knownNetSumEur: roundTo(knownNetSum, 2),
+    knownNetSumEur: knownTotal,
     missingPositionsCount: missingCount,
     missingPositionsLabels: missingLabels,
     completenessPct,
     isComplete,
     lifecycleCostNetEur,
     sensitivityRangeEur: {
-      lowNetEur: isComplete ? roundTo(lowSum, 2) : null,
-      highNetEur: isComplete ? roundTo(highSum, 2) : null,
+      lowNetEur: isComplete && rangesComplete && safeCents(highSum)!==null ? safeCents(lowSum) : null,
+      highNetEur: isComplete && rangesComplete && safeCents(lowSum)!==null ? safeCents(highSum) : null,
     },
     itemBreakdown,
   };
@@ -607,17 +645,17 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
   project.buildings.forEach((b) => {
     const slots: Array<{ filled: boolean; status: DataQualityStatus; hasSource: boolean }> = [
       {
-        filled: b.location.latitude !== null && b.location.longitude !== null,
-        status: b.location.geocodingStatus === 'VERIFIED' ? 'SOURCE_DATA' : 'UNKNOWN',
-        hasSource: Boolean(b.location.geocodingSource),
+        filled: ['VERIFIED','MANUAL'].includes(b.location.geocodingStatus) && typeof b.location.latitude==='number' && typeof b.location.longitude==='number' && Number.isFinite(b.location.latitude) && Number.isFinite(b.location.longitude) && Math.abs(b.location.latitude)<=90 && Math.abs(b.location.longitude)<=180,
+        status: b.location.geocodingStatus === 'VERIFIED' ? 'SOURCE_DATA' : b.location.geocodingStatus==='MANUAL'?'USER_PROVIDED':'UNKNOWN',
+        hasSource: ['VERIFIED','MANUAL'].includes(b.location.geocodingStatus)&&Boolean(b.location.geocodingSource),
       },
       {
-        filled: b.profile.constructionYear !== null,
-        status: b.profile.constructionYear !== null ? 'USER_PROVIDED' : 'UNKNOWN',
+        filled: !b.profile.constructionYearUnknown && Number.isInteger(b.profile.constructionYear) && (b.profile.constructionYear??0)>=1500 && (b.profile.constructionYear??0)<=new Date().getFullYear(),
+        status: !b.profile.constructionYearUnknown && b.profile.constructionYear !== null ? 'USER_PROVIDED' : 'UNKNOWN',
         hasSource: false,
       },
       {
-        filled: b.geometry.footprintAreaM2 !== null,
+        filled: typeof b.geometry.footprintAreaM2==='number' && Number.isFinite(b.geometry.footprintAreaM2) && b.geometry.footprintAreaM2>0 && b.geometry.status!=='UNKNOWN',
         status: b.geometry.status,
         hasSource: Boolean(b.geometry.sourceLabel),
       },
@@ -632,11 +670,11 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
       statusBreakdown[s.status]++;
       if (s.filled) filledMandatorySlots++;
       else criticalDataGapsCount++;
-      if (s.hasSource) documentedSourceSlots++;
+      if (s.filled && s.hasSource) documentedSourceSlots++;
       if (s.status === 'CONFLICT') conflictCount++;
     });
 
-    b.climateRisks.forEach((r) => {
+    [...b.climateRisks,...b.environmentalRisks].forEach((r) => {
       if (r.availabilityStatus !== 'AVAILABLE' || r.hazardClass === 'UNKNOWN') {
         criticalDataGapsCount++;
       }
@@ -665,7 +703,7 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
       } else {
         criticalDataGapsCount++;
       }
-      if (l.gwpStatus === 'UNKNOWN') {
+      if (epdFactor(l.epdEvidence)===null) {
         criticalDataGapsCount++;
       }
     });

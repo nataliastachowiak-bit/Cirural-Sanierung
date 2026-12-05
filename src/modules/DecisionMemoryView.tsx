@@ -37,7 +37,7 @@ export const DecisionMemoryView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-semibold text-[#101714]">07 · Decision Memory</h1>
           <p className="text-sm text-[#6E8276] mt-1">
-            Unveränderbares, versioniertes Entscheidungsjournal. Ähnliche Referenzfälle dienen nur als Orientierung und ersetzen keine objektbezogene Prüfung.
+            Versioniertes lokales Entscheidungsjournal (kein manipulationssicheres Archiv). Ähnliche Referenzfälle dienen nur als Orientierung und ersetzen keine objektbezogene Prüfung.
           </p>
         </div>
 
@@ -53,6 +53,7 @@ export const DecisionMemoryView: React.FC = () => {
         </div>
       </div>
 
+      <section className="bg-white border rounded p-5 space-y-3"><h2 className="font-bold">Gebäudeentscheidungen · Versionshistorie</h2><p className="text-xs">Historische Planungsstände mit gespeicherten Restkosten und MCDA-Ergebnissen. Keine Fachfreigabe.</p>{(activeProject?.buildings??[]).map(b=><div key={b.id} className="border rounded p-3"><strong>{b.name}</strong>{(b.buildingDecisionHistory??[]).slice().reverse().map(v=><details key={v.id} className="border-t py-2 text-xs"><summary>v{v.version} · {v.createdAt} · {v.mode} · {v.status}</summary><p>Vorgänger: {v.parentId??'—'} · Autor: {v.author}</p><p>Historischer Standort: {v.site}</p><p>Rechnerisch: {v.rank.winner??'Keine Rangfolge'} · {v.rank.reason}</p><p>Menschliche Auswahl: {v.humanChoice} · {v.humanRationale}</p>{v.results.map(r=><p key={r.name}>{r.name}: LCC {r.lcc??'UNKNOWN'} € · {r.excluded?'EXCLUDED':r.eligible?'Vergleichbar':'OFFEN'}</p>)}</details>)}</div>)}</section>
       {/* Version Comparison Selector */}
       {allDecisions.length >= 2 && (
         <section className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-4 text-xs">

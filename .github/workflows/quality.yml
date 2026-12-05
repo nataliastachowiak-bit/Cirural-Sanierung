@@ -1,0 +1,31 @@
+name: ResourceLoop quality gate
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: TypeScript check
+        run: bun run lint
+      - name: Automated calculation tests
+        if: ${{ !cancelled() }}
+        run: bun run test
+      - name: Production build
+        if: ${{ !cancelled() }}
+        run: bun run build
+      - name: Local production HTTP smoke test
+        run: bun run test:smoke

@@ -61,12 +61,10 @@ export const ProductTwinView: React.FC = () => {
       materialName: mat.name,
       thicknessValue: Number(newLayerThick) || 0,
       thicknessUnit: newLayerUnit,
-      densityKgM3: mat.densityKgM3,
-      densityStatus: mat.densityStatus,
-      densitySource: mat.sourceName,
-      gwpFactorKgCo2ePerKg: mat.gwpKgCo2ePerKg,
-      gwpStatus: mat.environmentalDataStatus,
-      gwpBoundary: mat.gwpSystemBoundary ?? undefined,
+      densityKgM3: null,
+      densityStatus: 'UNKNOWN',
+      gwpFactorKgCo2ePerKg: null,
+      gwpStatus: 'UNKNOWN',
     };
     updateComponent(
       activeProject.id,

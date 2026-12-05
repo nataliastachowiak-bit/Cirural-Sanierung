@@ -104,6 +104,7 @@ export const AiCopilotDrawer: React.FC = () => {
   const sendQuestion = async (questionText: string) => {
     const trimmed = questionText.trim();
     if (!trimmed || loading) return;
+    if(!window.confirm('Frage, Projektkontext und Chatverlauf an Google Gemini übertragen? Nur synthetische oder freigegebene, nicht vertrauliche und nicht personenbezogene Daten.'))return;
 
     setError(null);
     setTaskCreatedBanner(null);
@@ -116,12 +117,12 @@ export const AiCopilotDrawer: React.FC = () => {
     try {
       const res = await fetch('/api/ai/copilot', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','X-ResourceLoop-Consent':'acknowledged' },
         body: JSON.stringify({
           language,
           question: trimmed,
           projectContext: authorizedContext,
-          history: nextTurns.map((t) => ({ role: t.role, content: t.text })),
+          history: nextTurns.slice(-20).map((t) => ({ role: t.role, content: t.text })),
         }),
       });
 

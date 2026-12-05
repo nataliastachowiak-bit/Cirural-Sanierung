@@ -4,6 +4,8 @@ import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from
 import { useWorkspace } from '../context/WorkspaceContext';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import type { RiskItem } from '../types/resourceloop';
+import { SiteRiskPanel } from './SiteRiskPanel';
+import { addressKey, validCoordinates, parseCoordinate, positiveNumber, validYear, isNrw, type GeoMatch } from '../engine/gis';
 
 function deriveAgeClassAndMaterials(year: number | null): {
   ageClass: string;
@@ -83,11 +85,21 @@ export const BuildingIntelligenceView: React.FC = () => {
   const [briefingLoading, setBriefingLoading] = useState(false);
   const [geoStatusMsg, setGeoStatusMsg] = useState<string | null>(null);
   const [briefingError, setBriefingError] = useState<string | null>(null);
+  const [pending,setPending]=useState<{key:string;matches:GeoMatch[];source:string;date:string}|null>(null);
+  const [manualLat,setManualLat]=useState('');const [manualLon,setManualLon]=useState('');const [manualRegion,setManualRegion]=useState('');
+  const [tileError,setTileError]=useState(false);
+  const address={street,houseNumber,postalCode,city,country};
+  const currentKey=addressKey(address);
+  const addressDirty=!!activeBuilding&&currentKey!==addressKey(activeBuilding.location);
+  const confirmedLocation=!!activeBuilding&&['VERIFIED','MANUAL'].includes(activeBuilding.location.geocodingStatus)&&validCoordinates(activeBuilding.location.latitude,activeBuilding.location.longitude);
+  const nrw=confirmedLocation&&isNrw(activeBuilding?.location.stateRegion);
+  const operationRef=useRef(0);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
 
   useEffect(() => {
+    operationRef.current++;setPending(null);setGeoStatusMsg(null);setBriefingError(null);setAnalyzing(false);setBriefingLoading(false);setShowNrwAlkisWms(false);setManualLat('');setManualLon('');setManualRegion('');
     if (!activeBuilding) return;
     setStreet(activeBuilding.location.street);
     setHouseNumber(activeBuilding.location.houseNumber);
@@ -106,22 +118,24 @@ export const BuildingIntelligenceView: React.FC = () => {
   // Initialize & update Leaflet GIS Map
   useEffect(() => {
     if (!mapContainerRef.current) return;
-    const lat = activeBuilding?.location.latitude ?? 51.2422;
-    const lon = activeBuilding?.location.longitude ?? 6.7748;
+    const lat = confirmedLocation ? activeBuilding!.location.latitude! : 51.1;
+    const lon = confirmedLocation ? activeBuilding!.location.longitude! : 10.4;
+    const zoom=confirmedLocation?17:6;
+    setTileError(false);
 
     if (!mapInstanceRef.current) {
-      const map = L.map(mapContainerRef.current, { zoomControl: true }).setView([lat, lon], 17);
+      const map = L.map(mapContainerRef.current, { zoomControl: true }).setView([lat, lon], zoom);
       mapInstanceRef.current = map;
     } else {
-      mapInstanceRef.current.setView([lat, lon], 17);
+      mapInstanceRef.current.setView([lat, lon], zoom);
     }
 
     const map = mapInstanceRef.current;
     map.eachLayer((layer) => map.removeLayer(layer));
 
     if (showOsmBase && !showSatellite && !showTopo) {
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenStreetMap-Mitwirkende',
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19,
       }).addTo(map);
     }
@@ -137,7 +151,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         maxZoom: 19,
       }).addTo(map);
     }
-    if (showNrwAlkisWms) {
+    if (showNrwAlkisWms && nrw) {
       L.tileLayer
         .wms('https://www.wms.nrw.de/geobasis/wms_nw_alkis', {
           layers: 'adv_alkis_gebaeude,adv_alkis_flurstuecke',
@@ -148,7 +162,8 @@ export const BuildingIntelligenceView: React.FC = () => {
         .addTo(map);
     }
 
-    if (activeBuilding?.location.latitude && activeBuilding?.location.longitude) {
+    map.eachLayer(layer=>{if(layer instanceof L.TileLayer)layer.on('tileerror',()=>setTileError(true));});
+    if (confirmedLocation && activeBuilding) {
       L.circleMarker([lat, lon], {
         radius: 9,
         color: '#063D2F',
@@ -157,14 +172,16 @@ export const BuildingIntelligenceView: React.FC = () => {
         fillOpacity: 0.9,
       })
         .addTo(map)
-        .bindPopup(
-          `<strong>${activeBuilding.name}</strong><br/>${street} ${houseNumber}, ${postalCode} ${city}`
-        );
+        .bindPopup((()=>{const el=document.createElement('div');el.textContent=activeBuilding.name+' · '+activeBuilding.location.street+' '+activeBuilding.location.houseNumber+', '+activeBuilding.location.postalCode+' '+activeBuilding.location.city;return el;})());
     }
   }, [
     activeBuilding?.id,
     activeBuilding?.location.latitude,
     activeBuilding?.location.longitude,
+    activeBuilding?.location.geocodingStatus,
+    activeBuilding?.location.stateRegion,
+    activeBuilding?.name,
+    confirmedLocation,nrw,
     showOsmBase,
     showSatellite,
     showNrwAlkisWms,
@@ -188,161 +205,79 @@ export const BuildingIntelligenceView: React.FC = () => {
     );
   }
 
-  const runBuildingAnalysis = async () => {
-    setAnalyzing(true);
-    setGeoStatusMsg(null);
-
-    const parsedYear = yearUnknown || !yearInput ? null : Number(yearInput);
-    const typology = deriveAgeClassAndMaterials(parsedYear);
-
-    let nextLat = activeBuilding.location.latitude;
-    let nextLon = activeBuilding.location.longitude;
-    let geocodingStatus = activeBuilding.location.geocodingStatus;
-    let geocodingSource = activeBuilding.location.geocodingSource;
-    let ambiguityMatches = activeBuilding.location.ambiguityMatches;
-    let osmTags: Record<string, string> = activeBuilding.gisLayersSnapshot?.osmTags ?? {};
-    let nearbyFeatures: string[] = activeBuilding.gisLayersSnapshot?.nearbyFeatures ?? [];
-    let osmBuildingFound = activeBuilding.gisLayersSnapshot?.osmBuildingFound ?? false;
-
-    try {
-      const geoRes = await fetch('/api/geo/geocode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ street, houseNumber, postalCode, city, country }),
-      });
-      const geoData = await geoRes.json();
-
-      if (geoRes.ok && geoData.primary) {
-        nextLat = geoData.primary.lat;
-        nextLon = geoData.primary.lon;
-        geocodingStatus = geoData.status;
-        geocodingSource = geoData.source;
-        ambiguityMatches = geoData.matches;
-        setGeoStatusMsg(
-          geoData.status === 'AMBIGUOUS'
-            ? `Mehrdeutige Adresse: ${geoData.matches.length} Treffer gefunden — bitte Koordinaten prüfen.`
-            : `Adresse über ${geoData.source} geokodiert.`
-        );
-
-        // Fetch Overpass building footprint & nearby context
-        const ctxRes = await fetch('/api/geo/building-context', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lat: nextLat, lon: nextLon }),
-        });
-        if (ctxRes.ok) {
-          const ctxData = await ctxRes.json();
-          osmTags = ctxData.buildingTags ?? {};
-          nearbyFeatures = ctxData.nearbyFeatures ?? [];
-          osmBuildingFound = Boolean(ctxData.buildingFound);
-        }
-      } else {
-        geocodingStatus = 'UNAVAILABLE';
-        setGeoStatusMsg(
-          geoData.message || 'Geokodierung aktuell nicht verfügbar. Bestehende Daten bleiben unverändert.'
-        );
+  const validateInputs=()=>{
+    if(!street.trim()||!city.trim()||!country.trim()){setGeoStatusMsg('Straße, Stadt und Land eingeben.');return false;}
+    if(!yearUnknown&&yearInput.trim()&&validYear(yearInput)===null){setGeoStatusMsg('Ungültiges Baujahr.');return false;}
+    if(footprintArea.trim()&&positiveNumber(footprintArea)===null||floorsCount.trim()&&positiveNumber(floorsCount,true)===null){setGeoStatusMsg('Grundfläche positiv, Geschosse als positive ganze Zahl eingeben.');return false;}
+    return true;
+  };
+  const runBuildingAnalysis=async()=>{
+    if(!validateInputs())return;
+    if(!window.confirm('Adresse an konfigurierten Geocoding-Dienst übertragen? Keine vertraulichen oder personenbezogenen Angaben.'))return;
+    const op=++operationRef.current;setAnalyzing(true);setPending(null);setGeoStatusMsg(null);
+    try{
+      const response=await fetch('/api/geo/geocode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(address)});
+      const data=await response.json();if(op!==operationRef.current)return;
+      const matches=(Array.isArray(data.matches)?data.matches:[]).filter((m:GeoMatch)=>validCoordinates(m.lat,m.lon));
+      if(response.ok&&matches.length){setPending({key:currentKey,matches,source:data.source,date:data.retrievedAt});setGeoStatusMsg('Treffer prüfen und ausdrücklich bestätigen. Ungefähre Treffer nicht als Gebäudeadresse verwenden.');}
+      else setGeoStatusMsg((data.message||'Keine Geokodierung verfügbar.')+' Gespeicherter Standort unverändert; alternativ manuelle Koordinaten.');
+    }catch{if(op===operationRef.current)setGeoStatusMsg('Geocoder nicht erreichbar. Gespeicherter Standort unverändert.');}
+    finally{if(op===operationRef.current)setAnalyzing(false);}
+  };
+  const saveLocation=async(match:GeoMatch|null,source:string,date:string,manual:boolean)=>{
+    if(!validateInputs())return;
+    if(match&&!validCoordinates(match.lat,match.lon))return;
+    const old=activeBuilding.location;
+    const changed=currentKey!==addressKey(old)||old.latitude!==(match?.lat??null)||old.longitude!==(match?.lon??null);
+    if(changed&&confirmedLocation&&!window.confirm('Standort dieses Gebäudes ändern? Alte GIS-, Risiko- und Geometriedaten werden verworfen. Für ein anderes Gebäude ein neues Projekt verwenden.'))return;
+    const op=++operationRef.current;setAnalyzing(true);setGeoStatusMsg(null);
+    let tags:Record<string,string>={},nearby:string[]=[],found=false,candidates=0,osmStatus:'AVAILABLE'|'PARTIAL'|'UNAVAILABLE'='UNAVAILABLE',retrievedAt='';
+    try{
+      if(match&&window.confirm('Koordinaten und Adresse an Overpass übermitteln? Ohne Übermittlung bleiben GIS-Tags UNKNOWN.')){
+        const res=await fetch('/api/geo/building-context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lat:match.lat,lon:match.lon,street,houseNumber,postalCode})});
+        const data=await res.json();
+        if(res.ok){osmStatus=data.osmStatus==='AVAILABLE'?'AVAILABLE':'PARTIAL';found=!!data.buildingFound&&osmStatus==='AVAILABLE';tags=found?data.buildingTags??{}:{};nearby=Array.isArray(data.nearbyFeatures)?data.nearbyFeatures:[];candidates=Number(data.candidateCount)||0;retrievedAt=data.retrievedAt??'';}
       }
-    } catch {
-      geocodingStatus = 'UNAVAILABLE';
-      setGeoStatusMsg('Externe Geo-Schnittstelle nicht erreichbar (Offline/Timeout). Fehlende Daten werden nicht geschätzt.');
-    }
-
-    const defaultRisks: RiskItem[] =
-      activeBuilding.climateRisks.length > 0
-        ? activeBuilding.climateRisks
-        : [
-            {
-              id: `risk-flood-${Date.now()}`,
-              category: 'RIVER_FLOOD',
-              label: 'Flusshochwasser (HQ100 / HQextrem)',
-              sourceName: 'Hochwassergefahrenkarten NRW (ELWAS)',
-              dataDate: 'Nicht abgerufen',
-              spatialResolution: 'Parzellenebene',
-              availabilityStatus: 'MANUAL_IMPORT_REQUIRED',
-              hazardClass: 'UNKNOWN',
-              renovationRelevance: 'Vor Erdgeschoss-/Kellersanierung zwingend klären.',
-              recommendedExpertCheck: 'Manueller Abgleich über flussgebiete.nrw.de dokumentieren.',
-            },
-            {
-              id: `risk-rain-${Date.now()}`,
-              category: 'HEAVY_RAIN',
-              label: 'Starkregen & Überflutung',
-              sourceName: 'BKG Starkregengefahrenhinweise',
-              dataDate: 'Nicht abgerufen',
-              spatialResolution: '100 m Raster',
-              availabilityStatus: 'UNAVAILABLE',
-              hazardClass: 'UNKNOWN',
-              renovationRelevance: 'Fassadenentwässerung und Rückstauschutz prüfen.',
-              recommendedExpertCheck: 'Kommunale Starkregengefahrenkarte NRW einsehen.',
-            },
-          ];
-
-    const parsedFootprint = footprintArea ? Number(footprintArea) : activeBuilding.geometry.footprintAreaM2;
-    const parsedFloors =
-      floorsCount
-        ? Number(floorsCount)
-        : osmTags['building:levels']
-        ? Number(osmTags['building:levels'])
-        : activeBuilding.geometry.floorsCount;
-
-    updateBuilding(
-      activeProject.id,
-      activeBuilding.id,
-      {
-        location: {
-          street,
-          houseNumber,
-          postalCode,
-          city,
-          stateRegion: 'Nordrhein-Westfalen',
-          country,
-          latitude: nextLat,
-          longitude: nextLon,
-          geocodingStatus,
-          geocodingSource,
-          ambiguityMatches,
-        },
-        geometry: {
-          ...activeBuilding.geometry,
-          footprintAreaM2: parsedFootprint,
-          floorsCount: parsedFloors,
-          buildingHeightM: osmTags.height ? Number(osmTags.height) : activeBuilding.geometry.buildingHeightM,
-          roofShape: osmTags['roof:shape'] ?? activeBuilding.geometry.roofShape,
-          status: footprintArea ? 'USER_PROVIDED' : osmBuildingFound ? 'SOURCE_DATA' : activeBuilding.geometry.status,
-        },
-        profile: {
-          ...activeBuilding.profile,
-          constructionYear: parsedYear,
-          constructionYearUnknown: yearUnknown,
-          buildingAgeClass: typology.ageClass,
-          buildingType,
-          buildingUsage,
-          typicalAgeMaterials: typology.materials,
-          potentialEnergyWeaknesses: typology.weaknesses,
-          potentialPollutantHints: typology.pollutants,
-          renovationHistoryNote: renovationHistory,
-        },
-        climateRisks: defaultRisks,
-        gisLayersSnapshot: {
-          osmBuildingFound,
-          osmTags,
-          nearbyFeatures,
-          lastCheckedAt: new Date().toISOString(),
-        },
-      },
-      `Gebäudeanalyse für ${street} ${houseNumber}, ${city} durchgeführt.`
-    );
-
-    setAnalyzing(false);
+    }catch{/* Unknown, no stale tags */}
+    if(op!==operationRef.current)return;
+    const year=yearUnknown?null:validYear(yearInput),typology=deriveAgeClassAndMaterials(year);
+    const region=match?.state??undefined;
+    const baseRisks:RiskItem[]=isNrw(region)?[
+      {id:'risk-flood-'+activeBuilding.id,category:'RIVER_FLOOD',label:'Flusshochwasser (HQ100 / HQextrem)',sourceName:'Hochwassergefahrenkarten NRW (ELWAS)',dataDate:'Nicht abgerufen',spatialResolution:'UNKNOWN',availabilityStatus:'MANUAL_IMPORT_REQUIRED',hazardClass:'UNKNOWN',renovationRelevance:'Vor Keller-/Erdgeschosssanierung klären.',recommendedExpertCheck:'Amtliche Gefahrenkarte abgleichen.'},
+      {id:'risk-rain-'+activeBuilding.id,category:'HEAVY_RAIN',label:'Starkregen',sourceName:'BKG / kommunale Starkregengefahrenkarte',dataDate:'Nicht abgerufen',spatialResolution:'UNKNOWN',availabilityStatus:'MANUAL_IMPORT_REQUIRED',hazardClass:'UNKNOWN',renovationRelevance:'Entwässerung und Rückstauschutz prüfen.',recommendedExpertCheck:'Gefahrenkarte abgleichen.'}
+    ]:[{id:'risk-site-'+activeBuilding.id,category:'SURFACE_FLOODING',label:'Standortgefahren',sourceName:'Zuständige amtliche Fachstelle',dataDate:'Nicht abgerufen',spatialResolution:'UNKNOWN',availabilityStatus:'MANUAL_IMPORT_REQUIRED',hazardClass:'UNKNOWN',renovationRelevance:'Standortabhängig prüfen.',recommendedExpertCheck:'Zuständige Karten und Gutachten ermitteln.'}];
+    const area=changed?null:positiveNumber(footprintArea);
+    const levels=changed?null:positiveNumber(floorsCount,true);
+    const height=found?positiveNumber(tags.height??''):null;
+    const osmLevels=found?positiveNumber(tags['building:levels']??'',true):null;
+    const gaps=[...(!match?['Koordinaten fehlen']:[]),...(!found?['Kein eindeutig adressbezogenes OSM-Gebäude bestätigt']:[]),...(year===null?['Baujahr fehlt']:[]),...(area===null?['Grundfläche nicht dokumentiert']:[]),'Standortgefahren und technische Eigenschaften fachlich prüfen'];
+    updateBuilding(activeProject.id,activeBuilding.id,{
+      location:{street:street.trim(),houseNumber:houseNumber.trim(),postalCode:postalCode.trim(),city:city.trim(),country:country.trim(),stateRegion:region,latitude:match?.lat??null,longitude:match?.lon??null,geocodingStatus:match?(manual?'MANUAL':'VERIFIED'):'UNAVAILABLE',geocodingSource:match?source:undefined,geocodedAt:match?date:undefined,confirmedDisplayName:match?.displayName,ambiguityMatches:undefined},
+      geometry:{...activeBuilding.geometry,footprintAreaM2:area,floorsCount:levels??osmLevels,buildingHeightM:height,roofShape:found?tags['roof:shape']??null:null,grossFloorAreaM2:changed?null:activeBuilding.geometry.grossFloorAreaM2,status:area!==null||levels!==null?'USER_PROVIDED':found&&(height!==null||osmLevels!==null||!!tags['roof:shape'])?'SOURCE_DATA':'UNKNOWN',sourceLabel:area!==null||levels!==null?'Manuelle Nutzereingabe':found?'OSM Adressabgleich – nicht vermessen':undefined},
+      profile:{...activeBuilding.profile,constructionYear:year,constructionYearUnknown:year===null,buildingAgeClass:typology.ageClass,buildingType,buildingUsage,typicalAgeMaterials:typology.materials,potentialEnergyWeaknesses:typology.weaknesses,potentialPollutantHints:typology.pollutants,renovationHistoryNote:renovationHistory,renovationDataGaps:gaps,aiBriefing:undefined},
+      climateRisks:changed||!activeBuilding.climateRisks.length?baseRisks:activeBuilding.climateRisks,
+      environmentalRisks:changed?[]:activeBuilding.environmentalRisks,
+      siteRiskEvidence:changed?[]:activeBuilding.siteRiskEvidence,
+      gisLayersSnapshot:{osmBuildingFound:found,osmTags:tags,nearbyFeatures:nearby,lastCheckedAt:retrievedAt||new Date().toISOString(),osmStatus,candidateCount:candidates}
+    },'GIS-Standortprüfung: '+(match?'Nutzerbestätigung':'UNKNOWN')+'; Overpass '+osmStatus);
+    if(changed){setFootprintArea('');setFloorsCount('');}setPending(null);setAnalyzing(false);setGeoStatusMsg((match?'Standort gespeichert.':'Adresse ohne Koordinaten gespeichert.')+' Overpass: '+osmStatus+'. '+(found?'Adressbezogene Tags sind Hinweise, keine Vermessung.':'Keine Gebäudeeigenschaften aus Nachbarobjekten übernommen.')+(changed?' Alte standortbezogene Daten zurückgesetzt.':''));
+  };
+  const saveManual=()=>{
+    const lat=parseCoordinate(manualLat),lon=parseCoordinate(manualLon);
+    if(!validCoordinates(lat,lon)){setGeoStatusMsg('Gültige Koordinaten eingeben (Breite −90…90, Länge −180…180).');return;}
+    void saveLocation({lat:lat!,lon:lon!,displayName:[street,houseNumber,city].join(' '),state:manualRegion.trim()||null},'Manuelle Koordinaten (Nutzereingabe)',new Date().toISOString(),true);
   };
 
   const generateAiBriefing = async () => {
+    if(addressDirty||!validateInputs()||(yearUnknown?null:validYear(yearInput))!==activeBuilding.profile.constructionYear){setBriefingError('Adresse und Baujahr zuerst speichern; keine Mischung alter und neuer Daten.');return;}
+    if(!window.confirm('Gebäudedaten an Google Gemini übertragen? Nur synthetische oder freigegebene, nicht vertrauliche und nicht personenbezogene Daten.'))return;
+    const op=++operationRef.current;
     setBriefingLoading(true);
     setBriefingError(null);
     try {
       const res = await fetch('/api/ai/building-briefing', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','X-ResourceLoop-Consent':'acknowledged' },
         body: JSON.stringify({
           language,
           address: `${street} ${houseNumber}, ${postalCode} ${city}, ${country}`,
@@ -352,7 +287,7 @@ export const BuildingIntelligenceView: React.FC = () => {
           geometrySummary: `Grundfläche: ${activeBuilding.geometry.footprintAreaM2 ?? 'UNBEKANNT'} m², Geschosse: ${
             activeBuilding.geometry.floorsCount ?? 'UNBEKANNT'
           }, Dach: ${activeBuilding.geometry.roofShape ?? 'UNBEKANNT'}`,
-          knownMaterials: activeBuilding.profile.typicalAgeMaterials,
+          knownMaterials: [], // Baualters-Typologien sind keine dokumentierten Materialien.
           climateRisksSummary: activeBuilding.climateRisks
             .map((r) => `${r.label}: ${r.hazardClass} (${r.availabilityStatus})`)
             .join('; '),
@@ -360,6 +295,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         }),
       });
       const data = await res.json();
+      if(op!==operationRef.current)return;
       if (!res.ok) {
         setBriefingError(data.error || 'Building Briefing konnte nicht erstellt werden.');
       } else {
@@ -387,7 +323,7 @@ export const BuildingIntelligenceView: React.FC = () => {
     } catch (err) {
       setBriefingError(err instanceof Error ? err.message : 'Verbindungsfehler');
     } finally {
-      setBriefingLoading(false);
+      if(op===operationRef.current)setBriefingLoading(false);
     }
   };
 
@@ -404,11 +340,11 @@ export const BuildingIntelligenceView: React.FC = () => {
         <button
           type="button"
           onClick={runBuildingAnalysis}
-          disabled={analyzing}
+          disabled={analyzing||briefingLoading}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#063D2F] text-white text-xs font-medium hover:bg-[#101714] disabled:opacity-50 whitespace-nowrap"
         >
           {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Compass className="w-4 h-4 text-[#C6A45A]" />}
-          <span>Gebäudeanalyse starten</span>
+          <span>Adresse suchen</span>
         </button>
       </div>
 
@@ -551,31 +487,16 @@ export const BuildingIntelligenceView: React.FC = () => {
             />
           </div>
 
-          {/* Ambiguous Address Picker if Nominatim returned multiple matches */}
-          {activeBuilding.location.ambiguityMatches && activeBuilding.location.ambiguityMatches.length > 1 && (
-            <div className="p-3 rounded bg-[#FFFBEB] border border-[#D97706]/30 space-y-1.5 text-xs">
-              <div className="font-semibold text-[#9A5B13]">Mehrdeutige Adresstreffer auswählen:</div>
-              {activeBuilding.location.ambiguityMatches.slice(0, 3).map((m, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() =>
-                    updateBuilding(activeProject.id, activeBuilding.id, {
-                      location: {
-                        ...activeBuilding.location,
-                        latitude: m.lat,
-                        longitude: m.lon,
-                        geocodingStatus: 'VERIFIED',
-                      },
-                    })
-                  }
-                  className="block w-full text-left px-2 py-1 rounded hover:bg-white text-[11px] truncate"
-                >
-                  {m.displayName} ({m.lat.toFixed(4)}, {m.lon.toFixed(4)})
-                </button>
-              ))}
-            </div>
-          )}
+          {pending&&pending.key===currentKey&&<div className="p-3 rounded bg-[#F7F5EF] space-y-2 text-xs"><strong>Adresskandidaten (nicht automatisch übernommen)</strong>{pending.matches.map((m,i)=><button key={i} type="button" disabled={analyzing||briefingLoading||m.precision!=='ADDRESS'} onClick={()=>void saveLocation(m,pending.source,pending.date,false)} className="block w-full text-left border p-2 rounded disabled:opacity-50">{m.displayName} · {m.precision==='ADDRESS'?'Adresskandidat bestätigen':'Ungefähr – manuell prüfen'}</button>)}</div>}
+          <div className="space-y-2 text-xs border-t pt-3">
+            <p>Adresse und Koordinaten werden bei externen GIS-Abfragen an die konfigurierten Anbieter übermittelt. Nur zulässige, nicht vertrauliche Daten verwenden.</p>
+            <div className="grid grid-cols-2 gap-2"><label>Breitengrad<input className="w-full border rounded p-2" value={manualLat} onChange={e=>setManualLat(e.target.value)}/></label><label>Längengrad<input className="w-full border rounded p-2" value={manualLon} onChange={e=>setManualLon(e.target.value)}/></label></div>
+            <label>Bundesland / Region (manuell)<input className="w-full border rounded p-2" value={manualRegion} onChange={e=>setManualRegion(e.target.value)}/></label>
+            <button type="button" disabled={analyzing||briefingLoading} onClick={saveManual} className="border rounded p-2 mr-2">Manuelle Koordinaten speichern</button>
+            <button type="button" disabled={analyzing||briefingLoading} onClick={()=>void saveLocation(null,'','',true)} className="border rounded p-2">Adresse ohne Koordinaten speichern</button>
+            {confirmedLocation&&!addressDirty&&<button type="button" disabled={analyzing||briefingLoading} onClick={()=>void saveLocation({lat:activeBuilding.location.latitude!,lon:activeBuilding.location.longitude!,displayName:activeBuilding.location.confirmedDisplayName??activeBuilding.name,state:activeBuilding.location.stateRegion},activeBuilding.location.geocodingSource??'Nutzereingabe',activeBuilding.location.geocodedAt??new Date().toISOString(),activeBuilding.location.geocodingStatus==='MANUAL')} className="border rounded p-2">Gebäudedaten speichern / GIS aktualisieren</button>}
+            {addressDirty&&<p className="font-semibold">Ungespeicherte Adresse – die Karte zeigt nur den zuletzt gespeicherten Standort.</p>}
+          </div>
         </section>
 
         {/* Right: Interactive Location Intelligence GIS Map */}
@@ -588,8 +509,8 @@ export const BuildingIntelligenceView: React.FC = () => {
               </h2>
               <p className="text-[11px] text-[#6E8276] font-mono tabular-nums">
                 Koordinaten:{' '}
-                {activeBuilding.location.latitude && activeBuilding.location.longitude
-                  ? `${activeBuilding.location.latitude.toFixed(5)}, ${activeBuilding.location.longitude.toFixed(5)}`
+                {confirmedLocation
+                  ? `${activeBuilding.location.latitude!.toFixed(5)}, ${activeBuilding.location.longitude!.toFixed(5)}`
                   : 'UNKNOWN'}{' '}
                 · Status: {activeBuilding.location.geocodingStatus}
               </p>
@@ -637,6 +558,8 @@ export const BuildingIntelligenceView: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={!nrw}
+                title={!nrw?'Nur für bestätigten Standort in NRW':'ALKIS Kartenüberlagerung'}
                 onClick={() => setShowNrwAlkisWms((v) => !v)}
                 className={`px-2.5 py-1 rounded border ${
                   showNrwAlkisWms
@@ -654,10 +577,13 @@ export const BuildingIntelligenceView: React.FC = () => {
             className="w-full h-[340px] lg:flex-1 rounded border border-[#101714]/15 z-10"
           />
 
+          {!confirmedLocation&&<p className="text-xs">Übersichtskarte ohne bestätigten Gebäudestandort.</p>}
+          {tileError&&<p role="status" className="text-xs">Mindestens eine Kartenkachel konnte nicht geladen werden. Kartenebene nicht als bestätigt behandeln.</p>}
+          <p className="text-xs">Satelliten-/Luftbilder: Aufnahmezeit nicht automatisch ermittelt. ALKIS ist eine Kartenüberlagerung, keine Vermessung.</p>
           {activeBuilding.gisLayersSnapshot && (
             <div className="text-[11px] text-[#6E8276] flex flex-wrap gap-x-4 gap-y-1">
               <span>
-                OSM-Gebäudepolygon: {activeBuilding.gisLayersSnapshot.osmBuildingFound ? 'Gefunden' : 'Nicht detailliert kartiert'}
+                OSM-Adresszuordnung: {activeBuilding.gisLayersSnapshot.osmBuildingFound ? 'Adressbezogene Tags gefunden (unverifiziert)' : 'UNKNOWN'} · {activeBuilding.gisLayersSnapshot.osmStatus??'Altbestand / nicht geprüft'} · Kandidaten: {activeBuilding.gisLayersSnapshot.candidateCount??'UNKNOWN'}
               </span>
               {activeBuilding.gisLayersSnapshot.nearbyFeatures.length > 0 && (
                 <span>Umfeld: {activeBuilding.gisLayersSnapshot.nearbyFeatures.slice(0, 3).join(' · ')}</span>
@@ -693,8 +619,8 @@ export const BuildingIntelligenceView: React.FC = () => {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-[#101714]">Typische Materialien (IWU-Annahme)</span>
-              <TrustStatusLabel status="SOURCE_DATA" />
+              <span className="font-semibold text-[#101714]">Typische Materialien (Baualters-Hypothese)</span>
+              <TrustStatusLabel status="AI_HYPOTHESIS" />
             </div>
             <ul className="list-disc pl-4 space-y-1 text-[#101714]/85">
               {activeBuilding.profile.typicalAgeMaterials.map((m, i) => (
@@ -784,6 +710,8 @@ export const BuildingIntelligenceView: React.FC = () => {
           </table>
         </div>
       </section>
+
+      <SiteRiskPanel key={activeBuilding.id+'-'+activeBuilding.location.latitude+'-'+activeBuilding.location.longitude+'-'+activeBuilding.location.street+'-'+activeBuilding.location.houseNumber} />
 
       {/* AI Building Briefing */}
       <section className="bg-white border border-[#101714]/10 rounded-md p-6 space-y-4">

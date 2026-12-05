@@ -445,7 +445,7 @@ export const DecisionCompassView: React.FC = () => {
                         <div className="p-3 rounded bg-[#F7F5EF] border border-[#101714]/10">
                           <div className="text-[#6E8276]">Zwischensumme belegter Positionen</div>
                           <div className="text-lg font-mono font-semibold tabular-nums mt-0.5">
-                            {costSummary.knownNetSumEur.toLocaleString('de-DE')} €
+                            {costSummary.knownNetSumEur===null?'UNKNOWN':costSummary.knownNetSumEur.toLocaleString('de-DE')+' €'}
                           </div>
                         </div>
                         <div className="p-3 rounded bg-[#F7F5EF] border border-[#101714]/10">
