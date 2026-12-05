@@ -1,5 +1,5 @@
 import { epdFactor } from './materialEvidence';
-import { lineRange,validPriceDate } from './economics';
+import { lineRange,validPriceDate,safeCents } from './economics';
 import type {
   CalculationTrace,
   Component,
@@ -321,7 +321,7 @@ export interface ScenarioCostSummary {
   totalNetEur: number | null;
   totalGrossEur: number | null;
   vatAmountEur: number | null;
-  knownNetSumEur: number;
+  knownNetSumEur: number | null;
   missingPositionsCount: number;
   missingPositionsLabels: string[];
   completenessPct: number;
@@ -345,11 +345,12 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
   let lowSum = 0;
   let highSum = 0;
   let rangesComplete=true;
-  const itemIds=new Set<string>();
+  const itemCounts=new Map<string,number>();
+  for(const item of scenario.costItems)itemCounts.set(item.id,(itemCounts.get(item.id)??0)+1);
 
   const itemBreakdown = scenario.costItems.map((item) => {
-    const duplicate=itemIds.has(item.id);itemIds.add(item.id);
-    const validQty = !duplicate && item.quantity !== null && Number.isFinite(item.quantity) && item.quantity >= 0;
+    const duplicate=(itemCounts.get(item.id)??0)>1;
+    const validQty = !duplicate && !!item.id?.trim() && !!item.label?.trim() && !!item.unit?.trim() && item.quantity !== null && Number.isFinite(item.quantity) && item.quantity >= 0;
     const validPrice =
       item.unitPriceNetEur !== null &&
       Number.isFinite(item.unitPriceNetEur) &&
@@ -358,7 +359,8 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
       !!item.sourceNote?.trim() && (!item.priceDate||validPriceDate(item.priceDate)) &&
       Number.isFinite((item.quantity??0)*item.unitPriceNetEur);
 
-    if (!validQty || !validPrice) {
+    const lineNet=validQty&&validPrice?safeCents((item.quantity as number)*(item.unitPriceNetEur as number)):null;
+    if (lineNet===null) {
       missingCount++;
       missingLabels.push(item.label);
       return {
@@ -368,7 +370,6 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
       };
     }
 
-    const lineNet = roundTo((item.quantity as number) * (item.unitPriceNetEur as number), 2);
     knownNetSum += lineNet;
     const range=lineRange(lineNet,item.uncertaintyPct);
     if(range){lowSum+=range.low;highSum+=range.high;}else rangesComplete=false;
@@ -382,11 +383,13 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
 
   const totalCount = scenario.costItems.length;
   const completenessPct = totalCount === 0 ? 0 : Math.round(((totalCount - missingCount) / totalCount) * 100);
-  const isComplete = totalCount > 0 && missingCount === 0 && Number.isFinite(knownNetSum);
+  const knownTotal=safeCents(knownNetSum);
+  if(knownTotal===null)missingLabels.push('Teilsumme außerhalb des sicheren Rechenbereichs');
+  const isComplete = totalCount > 0 && missingCount === 0 && knownTotal!==null;
 
-  const totalNetEur = isComplete ? roundTo(knownNetSum, 2) : null;
-  const vatAmountEur = totalNetEur !== null && Number.isFinite(scenario.vatRatePct) && scenario.vatRatePct>=0 && scenario.vatRatePct<=100 ? roundTo(totalNetEur * (scenario.vatRatePct / 100), 2) : null;
-  const totalGrossEur = totalNetEur !== null && vatAmountEur !== null ? roundTo(totalNetEur + vatAmountEur, 2) : null;
+  const totalNetEur = isComplete ? knownTotal : null;
+  const vatAmountEur = totalNetEur !== null && Number.isFinite(scenario.vatRatePct) && scenario.vatRatePct>=0 && scenario.vatRatePct<=100 ? safeCents(totalNetEur * (scenario.vatRatePct / 100)) : null;
+  const totalGrossEur = totalNetEur !== null && vatAmountEur !== null ? safeCents(totalNetEur + vatAmountEur) : null;
 
   // Optional Lifecycle Cost: CapEx + PV(annualMaintenance) - PV(residualValue)
   let lifecycleCostNetEur: number | null = null;
@@ -409,22 +412,22 @@ export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary 
       scenario.documentedResidualValueEur !== null
         ? scenario.documentedResidualValueEur / Math.pow(1 + r, n)
         : 0;
-    lifecycleCostNetEur = roundTo(totalNetEur + pvMaint - pvResidual, 2);
+    lifecycleCostNetEur = safeCents(totalNetEur + pvMaint - pvResidual);
   }
 
   return {
     totalNetEur,
     totalGrossEur,
     vatAmountEur,
-    knownNetSumEur: roundTo(knownNetSum, 2),
+    knownNetSumEur: knownTotal,
     missingPositionsCount: missingCount,
     missingPositionsLabels: missingLabels,
     completenessPct,
     isComplete,
     lifecycleCostNetEur,
     sensitivityRangeEur: {
-      lowNetEur: isComplete && rangesComplete ? roundTo(lowSum, 2) : null,
-      highNetEur: isComplete && rangesComplete ? roundTo(highSum, 2) : null,
+      lowNetEur: isComplete && rangesComplete && safeCents(highSum)!==null ? safeCents(lowSum) : null,
+      highNetEur: isComplete && rangesComplete && safeCents(lowSum)!==null ? safeCents(highSum) : null,
     },
     itemBreakdown,
   };
