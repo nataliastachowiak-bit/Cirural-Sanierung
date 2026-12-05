@@ -28,3 +28,6 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
+
+      - name: QA-02 GIS integration tests (synthetic providers)
+        run: node tests/qa02-gis-smoke.mjs
