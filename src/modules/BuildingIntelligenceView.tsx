@@ -3,7 +3,7 @@ import L from 'leaflet';
 import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
-import type { RiskItem } from '../types/resourceloop';
+import { buildRiskRegister, sameRiskLocation } from '../lib/environmentalRegister';
 
 function deriveAgeClassAndMaterials(year: number | null): {
   ageClass: string;
@@ -253,36 +253,8 @@ export const BuildingIntelligenceView: React.FC = () => {
       setGeoStatusMsg('Externe Geo-Schnittstelle nicht erreichbar (Offline/Timeout). Fehlende Daten werden nicht geschätzt.');
     }
 
-    const defaultRisks: RiskItem[] =
-      activeBuilding.climateRisks.length > 0
-        ? activeBuilding.climateRisks
-        : [
-            {
-              id: `risk-flood-${Date.now()}`,
-              category: 'RIVER_FLOOD',
-              label: 'Flusshochwasser (HQ100 / HQextrem)',
-              sourceName: 'Hochwassergefahrenkarten NRW (ELWAS)',
-              dataDate: 'Nicht abgerufen',
-              spatialResolution: 'Parzellenebene',
-              availabilityStatus: 'MANUAL_IMPORT_REQUIRED',
-              hazardClass: 'UNKNOWN',
-              renovationRelevance: 'Vor Erdgeschoss-/Kellersanierung zwingend klären.',
-              recommendedExpertCheck: 'Manueller Abgleich über flussgebiete.nrw.de dokumentieren.',
-            },
-            {
-              id: `risk-rain-${Date.now()}`,
-              category: 'HEAVY_RAIN',
-              label: 'Starkregen & Überflutung',
-              sourceName: 'BKG Starkregengefahrenhinweise',
-              dataDate: 'Nicht abgerufen',
-              spatialResolution: '100 m Raster',
-              availabilityStatus: 'UNAVAILABLE',
-              hazardClass: 'UNKNOWN',
-              renovationRelevance: 'Fassadenentwässerung und Rückstauschutz prüfen.',
-              recommendedExpertCheck: 'Kommunale Starkregengefahrenkarte NRW einsehen.',
-            },
-          ];
-
+    const nextLocation = { street, houseNumber, postalCode, city, country, latitude: nextLat, longitude: nextLon, geocodingStatus, geocodingSource, ambiguityMatches, stateRegion: nextRegion };
+    const risks = buildRiskRegister(activeBuilding.id, activeBuilding.climateRisks, activeBuilding.environmentalRisks, sameRiskLocation(activeBuilding.location, nextLocation));
     const positiveNumber = (value: unknown): number | null => {
       const n = Number(value);
       return Number.isFinite(n) && n > 0 ? n : null;
@@ -332,7 +304,7 @@ export const BuildingIntelligenceView: React.FC = () => {
           potentialPollutantHints: typology.pollutants,
           renovationHistoryNote: renovationHistory,
         },
-        climateRisks: defaultRisks,
+        ...risks,
         gisLayersSnapshot: {
           osmBuildingFound,
           osmTags,
@@ -579,6 +551,7 @@ export const BuildingIntelligenceView: React.FC = () => {
                         ambiguityMatches: [],
                       },
                       gisLayersSnapshot: { osmBuildingFound: false, osmTags: {}, nearbyFeatures: [], lastCheckedAt: new Date().toISOString() },
+                      ...buildRiskRegister(activeBuilding.id, [], [], false),
                     })
                   }
                   className="block w-full text-left px-2 py-1 rounded hover:bg-white text-[11px] truncate"
