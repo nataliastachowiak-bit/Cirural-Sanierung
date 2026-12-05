@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Lock, Plus, Save, SlidersHorizontal } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { environmentalCheckCandidates, environmentalCheckCostId, addEnvironmentalCheck } from '../lib/environmentalCosts';
 import { RENOVATION_STRATEGIES } from '../data/demoSeed';
 import {
   calculateScenarioCosts,
@@ -129,6 +130,7 @@ export const DecisionCompassView: React.FC = () => {
     });
   };
 
+  const componentBuilding = activeProject.buildings.find(b => b.id === activeComponent.buildingId);
   const costSummary = activeScenario ? calculateScenarioCosts(activeScenario) : null;
 
   const updateCostItemField = (itemId: string, patch: Partial<CostItem>) => {
@@ -484,6 +486,19 @@ export const DecisionCompassView: React.FC = () => {
                       </div>
                     )}
 
+                    {componentBuilding && (
+                      <section className="p-4 border border-[#063D2F]/20 rounded bg-[#F7F5EF] space-y-3">
+                        <h3 className="font-semibold text-sm text-[#063D2F]">Umweltprüfungen in die Kalkulation übernehmen</h3>
+                        <p>Nur für diese Variante relevante Prüfungen auswählen. Preise bleiben UNKNOWN bis zum Kostennachweis. Gemeinsame Gebäudekosten nicht mehrfach summieren.</p>
+                        {environmentalCheckCandidates(componentBuilding).map(risk => {
+                          const added = activeScenario.costItems.some(c => c.id === environmentalCheckCostId(componentBuilding.id, risk.id));
+                          return <div key={risk.id} className="flex items-center justify-between gap-3 border-t border-[#101714]/10 pt-2">
+                            <div><strong>{risk.label}</strong><div>{risk.recommendedExpertCheck}</div><div>{risk.sourceName} · {risk.hazardClass}</div></div>
+                            <button type="button" disabled={added} className="px-3 py-2 rounded border border-[#063D2F] disabled:opacity-50" onClick={() => upsertScenario(activeProject.id, addEnvironmentalCheck(activeScenario, componentBuilding, risk), 'Umweltprüfung zur Variante hinzugefügt: '+risk.label)}>{added ? 'Übernommen' : '+ Prüfkosten'}</button>
+                          </div>;
+                        })}
+                      </section>
+                    )}
                     {/* Editable Cost Items Table */}
                     <div className="overflow-x-auto border border-[#101714]/10 rounded">
                       <table className="w-full text-left">
