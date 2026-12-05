@@ -17,5 +17,24 @@ describe('QA08 report and version integrity',()=>{
  it('separates saved budgets from aggregated results',()=>{const {state,p,b}=fixture();b.reportBudgets={site:siteKey(b.location),date,scope:'test',components:{},building:[{name:'fixture',rows:[],inputs:emptyFinance}]};const r=createReport(state,p,b,'r',date);expect(r.tables.find(t=>t.name==='Kostenkennzahlen')?.rows).toHaveLength(1);expect(r.tables.find(t=>t.name==='Gebäudevarianten')?.rows[0][0]).toContain('UNKNOWN');});
  it('round-trips an XLSX with safe text and explicit UNKNOWN',()=>{const {state,p,b}=fixture();const r=createReport(state,p,b,'r',date);r.tables.push({name:'Fixture',title:'Fixture',headers:['A','B'],rows:[['=1+1',null]]});const wb=XLSX.read(XLSX.write(createReportWorkbook(r),{type:'array',bookType:'xlsx'}),{type:'array'});expect(wb.SheetNames).toHaveLength(25);expect(wb.Sheets.Fixture.A2.t).toBe('s');expect(wb.Sheets.Fixture.A2.f).toBeUndefined();expect(wb.Sheets.Fixture.B2.v).toBe('UNKNOWN');});
  it('generates PDF bytes and paginates long records',()=>{const {state,p,b}=fixture();const r=createReport(state,p,b,'r',date);r.tables.push({name:'Long',title:'Long',headers:['Feld','Wert'],rows:[['Evidence','long evidence '.repeat(4000)]]});const pdf=createReportPdf(r);expect(pdf.getNumberOfPages()).toBeGreaterThan(2);expect(new Uint8Array(pdf.output('arraybuffer')).slice(0,4)).toEqual(new Uint8Array([37,80,68,70]));});
- it('report is a detached snapshot and QA evidence is historical',()=>{const {state,p,b}=fixture();const r=createReport(state,p,b,'r',date);p.name='changed';expect(r.projectName).not.toBe('changed');expect(r.tables.find(t=>t.name==='QA Nachweise')?.rows.at(-1)?.[1]).toBe(55);});
+ it('report is a detached snapshot and QA evidence is historical',()=>{const {state,p,b}=fixture();const r=createReport(state,p,b,'r',date);p.name='changed';expect(r.projectName).not.toBe('changed');expect(r.tables.find(t=>t.name==='QA Nachweise')?.rows.at(-1)?.[1]).toBe(89);});
+});
+
+describe('QA08 regression: scoped evidence and cost verdicts',()=>{
+ it('exports all investigation scopes without using one negative result as a blanket clearance',()=>{
+ const {state,p,b}=fixture(),c=p.components[0];
+ const base={hazard:'asbestos' as const,scope:'Fassade',installationYear:null,yearSource:'',result:'UNKNOWN' as const,report:'',lab:'',date:'',method:'',finding:'',limit:'',wasteCode:'',wasteBasis:'',reviewer:''};
+ c.hazardEvidence=[base,{...base,scope:'Innenwand'}];
+ const r=createReport(state,p,b,'r',date);
+ const rows=r.tables.find(t=>t.name==='Schadstoffkataster')!.rows.filter(x=>x[0]===c.id&&['Fassade','Innenwand'].includes(String(x[3])));
+ expect(rows.map(x=>x[3])).toEqual(['Fassade','Innenwand']);expect(rows.map(x=>x[8])).toEqual(['UNKNOWN','UNKNOWN']);
+ const wb=createReportWorkbook(r);const cells=XLSX.utils.sheet_to_json(wb.Sheets.Schadstoffkataster,{header:1}) as unknown[][];
+ expect(cells.filter(x=>x[0]===c.id&&['Fassade','Innenwand'].includes(String(x[3])))).toHaveLength(2);
+ });
+ it('exports duplicate cost lines as UNKNOWN rather than a supported price verdict',()=>{
+ const {state,p,b}=fixture(),s=p.scenarios.find(x=>x.componentId===p.components[0].id)!;
+ const item=s.costItems[0];s.costItems=[item,{...item}];
+ const r=createReport(state,p,b,'r',date),rows=r.tables.find(t=>t.name==='Kostenpositionen')!.rows.filter(x=>x[1]===s.id);
+ expect(rows).toHaveLength(2);expect(rows.every(x=>x[9]===null&&x[15]==='UNKNOWN')).toBe(true);
+ });
 });
