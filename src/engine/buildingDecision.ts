@@ -1,7 +1,7 @@
 import type {Component,Scenario} from '../types/resourceloop';
 import {calculateScenarioCosts} from './calculations';
 import {estimateRows,type PriceRow,BUILDING_OPTIONS} from './renovation';
-import {numberInput,validPriceDate} from './economics';
+import {numberInput,validPriceDate,safeCents} from './economics';
 export const DOMAINS=['Standsicherheit / Baugrund','Brandschutz','Schadstoffe / Abfallrecht','Energetik','Genehmigung / Planungsrecht','Standortgefahren / Nutzung'] as const;
 export const METRICS=['lcc','co2','energy','preserved','waste'] as const;
 export type Metric=typeof METRICS[number];
@@ -19,14 +19,14 @@ const has=(...x:string[])=>x.every(s=>typeof s==='string'&&s.trim().length>0);
 const num=numberInput;
 const positive=(s:string)=>{const v=num(s);return v!==null&&v>0?v:null;};
 const signed=(s:string)=>{if(!/^-?\d+(?:[.,]\d+)?$/.test(s.trim()))return null;const n=Number(s.replace(',','.'));return Number.isFinite(n)?n:null;};
-const round=(v:number)=>Number.isFinite(v)?Math.round(v*100)/100:null;
+const round=safeCents;
 export function fingerprint(common:Common,v:Variant,components:Component[],scenarios:Scenario[],extras:PriceRow[]){
  // Review must be renewed after any relevant change; weights do not change the technical evidence.
  const {weights,...basis}=common;const {reviewFingerprint,...inputs}=v;
  return JSON.stringify([basis,inputs,components.map(c=>[c.id,c.version,c.updatedAt]),scenarios.filter(s=>Object.values(v.selections).includes(s.id)).map(s=>[s.id,s.updatedAt,s.costItems,s.technicalConstraints,s.overallTechnicalStatus]),extras]);
 }
 export function aggregateCosts(components:Component[],scenarios:Scenario[],v:Variant,extras:PriceRow[],isDemo:boolean){
- let known=0,low=0,high=0,rangeOk=true,excluded=false;const issues:string[]=[];
+ let known=0,knownOk=true,low=0,high=0,rangeOk=true,excluded=false;const issues:string[]=[];
  const included:{componentId:string;scenarioId:string;name:string;cost:number|null}[]=[];
  const seen=new Set<string>();
  for(const c of components){
@@ -36,18 +36,21 @@ export function aggregateCosts(components:Component[],scenarios:Scenario[],v:Var
   if(!isDemo&&s.isDemoAssumption){issues.push(c.name+': DEMO-Szenario in REAL ausgeschlossen');continue;}
   if(s.overallTechnicalStatus==='EXCLUDED'||s.technicalConstraints.some(t=>t.status==='EXCLUDED'))excluded=true;
   if(s.overallTechnicalStatus!=='PASSED'||!s.technicalConstraints.length||s.technicalConstraints.some(t=>t.status!=='PASSED'||!has(t.verifiedByExpert??'',t.verifiedAt??'',t.rationale))||s.requiredTests.length)issues.push(c.name+': technische Bauteilprüfung offen');
-  const sum=calculateScenarioCosts(s);included.push({componentId:c.id,scenarioId:s.id,name:c.name,cost:sum.totalNetEur});known+=sum.knownNetSumEur;
+  const sum=calculateScenarioCosts(s);included.push({componentId:c.id,scenarioId:s.id,name:c.name,cost:sum.totalNetEur});if(sum.knownNetSumEur===null)knownOk=false;else known+=sum.knownNetSumEur;
   if(!sum.isComplete)issues.push(c.name+': Kosten unvollständig');
   if(sum.sensitivityRangeEur.lowNetEur===null||sum.sensitivityRangeEur.highNetEur===null)rangeOk=false;else{low+=sum.sensitivityRangeEur.lowNetEur;high+=sum.sensitivityRangeEur.highNetEur;}
  }
  if(!components.length)issues.push('Keine Bauteile erfasst');
  if(Object.keys(v.selections).some(k=>!seen.has(k)&&v.selections[k]))issues.push('Veraltete Bauteilzuordnung');
  if(!has(v.coverage))issues.push('Vollständiger Umfang und überschneidungsfreie Restkosten nicht dokumentiert');
- if(extras.length){const sum=estimateRows(extras);known+=sum.knownNetSumEur;if(!sum.isComplete)issues.push('Gebäude-Restkosten unvollständig');if(sum.sensitivityRangeEur.lowNetEur===null||sum.sensitivityRangeEur.highNetEur===null)rangeOk=false;else{low+=sum.sensitivityRangeEur.lowNetEur;high+=sum.sensitivityRangeEur.highNetEur;}}
+ if(extras.length){const sum=estimateRows(extras);if(sum.knownNetSumEur===null)knownOk=false;else known+=sum.knownNetSumEur;if(!sum.isComplete)issues.push('Gebäude-Restkosten unvollständig');if(sum.sensitivityRangeEur.lowNetEur===null||sum.sensitivityRangeEur.highNetEur===null)rangeOk=false;else{low+=sum.sensitivityRangeEur.lowNetEur;high+=sum.sensitivityRangeEur.highNetEur;}}
  // Technical constraints are separate from mathematical completeness.
+ const knownTotal=knownOk?round(known):null;
+ if(knownTotal===null)issues.push('Gebäude-Kostensumme außerhalb des sicheren Rechenbereichs oder UNKNOWN');
  const costIssues=issues.filter(x=>!x.endsWith('technische Bauteilprüfung offen'));
- const complete=!costIssues.length&&Number.isFinite(known);
- return {known:round(known),capex:complete?round(known):null,low:complete&&rangeOk?round(low):null,high:complete&&rangeOk?round(high):null,issues,excluded,included};
+ const complete=!costIssues.length&&knownTotal!==null;
+ const lo=rangeOk?round(low):null,hi=rangeOk?round(high):null;
+ return {known:knownTotal,capex:complete?knownTotal:null,low:complete&&lo!==null&&hi!==null?lo:null,high:complete&&lo!==null&&hi!==null?hi:null,issues,excluded,included};
 }
 export function evaluateVariant(common:Common,v:Variant,components:Component[],scenarios:Scenario[],extras:PriceRow[],isDemo:boolean,index:number){
  const costs=aggregateCosts(components,scenarios,v,extras,isDemo),issues=[...costs.issues];
