@@ -119,9 +119,13 @@ export interface RiskItem {
     | 'WATER_ACCUMULATION'
     | 'URBAN_HEAT_ISLAND'
     | 'CONTAMINATED_SITES'
-    | 'ENVIRONMENTAL_LOAD';
+    | 'ENVIRONMENTAL_LOAD'
+    | 'GEOLOGY'
+    | 'GROUND_CONDITIONS'
+    | 'WEATHER_CLIMATE';
   label: string;
   sourceName: string;
+  sourceUrl?: string;
   dataDate: string;
   spatialResolution: string;
   availabilityStatus: 'AVAILABLE' | 'UNAVAILABLE' | 'MANUAL_IMPORT_REQUIRED';
