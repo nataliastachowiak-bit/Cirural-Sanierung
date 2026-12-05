@@ -13,3 +13,31 @@ describe('QA06 cost engine',()=>{
  it('rejects API error payload as CSV',()=>{expect(genesisCsvValid('{"Status":{}}','61261-0002')).toBe(false);expect(genesisCsvValid('61261-0002;title\na;b\nc;d\ne;f','61261-0002')).toBe(true);});
  it('exports four workbook sheets and preserves unknown data',()=>{const w=makeCostWorkbook([{name:'TEST',rows:buildingRows(),inputs:emptyFinance}],{project:'p',building:'b',scope:'fixture',mode:'DEMO'});expect(w.SheetNames).toEqual(['Kontext','Positionen','Ergebnisse','Annahmen']);expect(w.Sheets.Ergebnisse.C2.v).toBe('UNKNOWN');});
 });
+
+describe('QA06 cost consistency and numeric limits',()=>{
+ const rows=buildingRows().map(r=>({...r,price:'100',date:'2026-01-01',region:'fixture',source:'fixture'}));
+ const meta={project:'p',building:'b',scope:'fixture',mode:'DEMO'};
+ it('rejects every duplicate position in engine and export',()=>{
+  const duplicate=[rows[0],rows[0]];const q=estimateRows(duplicate);
+  expect(q.totalNetEur).toBeNull();expect(q.itemBreakdown.map(b=>b.lineNetEur)).toEqual([null,null]);
+  const w=makeCostWorkbook([{name:'TEST',rows:duplicate,inputs:emptyFinance}],meta);
+  expect(w.Sheets.Positionen.G2.v).toBe('UNKNOWN');expect(w.Sheets.Positionen.G3.v).toBe('UNKNOWN');
+ });
+ it('keeps absent VAT unknown in workbook while preserving net',()=>{
+  const w=makeCostWorkbook([{name:'TEST',rows,inputs:{...emptyFinance,vat:''}}],meta);
+  expect(w.Sheets.Ergebnisse.C2.v).toBe(400);expect(w.Sheets.Ergebnisse.D2.v).toBe('UNKNOWN');
+ });
+ it('blocks unsafe individual and aggregate euro amounts',()=>{
+  const huge=estimateRows([{...rows[0],price:'999999999999999999999'}]);
+  expect(huge.totalNetEur).toBeNull();expect(huge.itemBreakdown[0].lineNetEur).toBeNull();
+  const sum=estimateRows(rows.map(r=>({...r,price:'40000000000000'})));
+  expect(sum.totalNetEur).toBeNull();expect(sum.knownNetSumEur).toBeNull();expect(sum.isComplete).toBe(false);
+ });
+ it('matches workbook to engine for the same documented scope',()=>{
+  const q=estimateRows(rows,19);const w=makeCostWorkbook([{name:'TEST',rows,inputs:emptyFinance}],meta);
+  expect(w.Sheets.Ergebnisse.C2.v).toBe(q.totalNetEur);expect(w.Sheets.Ergebnisse.D2.v).toBe(q.totalGrossEur);
+ });
+ it('rejects overflowing financial assumptions and uncertainty',()=>{
+  expect(finance(1e308,a).fundedNet).toBeNull();expect(lineRange(1e308,10)).toBeNull();
+ });
+});
