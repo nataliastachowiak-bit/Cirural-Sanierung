@@ -1,0 +1,30 @@
+name: ResourceLoop V2.2 QA-01
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GEMINI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            echo "::warning::Committed lockfile missing; installation not reproducible."
+            npm install --no-audit --no-fund
+          fi
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
