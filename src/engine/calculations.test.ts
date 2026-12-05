@@ -87,3 +87,30 @@ describe('ResourceLoop AI Deterministic Calculation Engine', () => {
     expect(dq.openExpertProofsCount).toBeGreaterThan(0);
   });
 });
+
+describe('QA-05 material arithmetic boundaries',()=>{
+ const component=createDemoSeed().projects[0].components[0];
+ it('rejects fractional counts and overflowing gross or aggregate areas',()=>{
+   for(const dimensions of [{quantityCount:1.5},{lengthM:1e308,heightM:1e308},{quantityCount:Number.MAX_SAFE_INTEGER}]){
+     const result=calculateComponentQuantities({...component,dimensions:{...component.dimensions,...dimensions}});
+     expect(result.valid).toBe(false);expect(result.totalMassKg).toBeNull();expect(result.totalNetAreaM2).toBeNull();
+   }
+ });
+ it('rejects unsafe material volumes and masses without publishing infinity',()=>{
+   const base=component.layers[0];
+   const volume=calculateComponentQuantities({...component,layers:[{...base,thicknessValue:1e308,thicknessUnit:'m'}]});
+   expect(volume.valid).toBe(false);expect(volume.layerResults[0].volumeM3).toBeNull();
+   const mass=calculateComponentQuantities({...component,layers:[{...base,densityKgM3:1e308,densityStatus:'USER_PROVIDED'}]});
+   expect(mass.valid).toBe(false);expect(mass.totalMassKg).toBeNull();expect(mass.massCompleteness).toBe('UNKNOWN');
+ });
+ it('never calculates mass from AI hypotheses or conflicting density',()=>{
+   for(const densityStatus of ['AI_HYPOTHESIS','CONFLICT','UNKNOWN'] as const){
+     const result=calculateComponentQuantities({...component,layers:[{...component.layers[0],densityKgM3:2700,densityStatus}]});
+     expect(result.layerResults[0].massKg).toBeNull();expect(result.totalMassKg).toBeNull();
+   }
+ });
+ it('preserves the reference known partial mass',()=>{
+   const result=calculateComponentQuantities(component);
+   expect(result.valid).toBe(true);expect(result.totalMassKg).toBeCloseTo(803.25,2);expect(result.massCompleteness).toBe('PARTIAL');
+ });
+});

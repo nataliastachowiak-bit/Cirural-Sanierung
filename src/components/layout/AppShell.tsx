@@ -50,6 +50,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     { id: 'smart_scanner', label: t.nav.smartScanner, icon: Camera },
     { id: 'product_twin', label: t.nav.productTwin, icon: Layers },
     { id: 'material_intelligence', label: t.nav.materialIntelligence, icon: Layers },
+    { id: 'renovation_cost', label: language === 'pl' ? 'Renowacja i koszty' : language === 'en' ? 'Renovation & Costs' : 'Sanierung & Kosten', icon: FileSpreadsheet },
     { id: 'decision_compass', label: t.nav.decisionCompass, icon: Compass },
     { id: 'scenario_comparison', label: t.nav.scenarioComparison, icon: GitCompare },
     { id: 'decision_memory', label: t.nav.decisionMemory, icon: History },

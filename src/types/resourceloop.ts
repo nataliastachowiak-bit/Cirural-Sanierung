@@ -92,6 +92,8 @@ export interface GeoLocation {
   longitude: number | null;
   geocodingStatus: 'VERIFIED' | 'AMBIGUOUS' | 'UNAVAILABLE' | 'MANUAL';
   geocodingSource?: string;
+  geocodedAt?: string;
+  confirmedDisplayName?: string;
   ambiguityMatches?: Array<{
     displayName: string;
     lat: number;
@@ -174,6 +176,10 @@ export interface BuildingZone {
 }
 
 export interface Building {
+  buildingDecision?: {site:string;draft:import('../engine/reportModel').DecisionDraft;extras?:import('../engine/renovation').PriceRow[][];context?:string;versionId?:string};
+  buildingDecisionHistory?: import('../engine/reportModel').BuildingDecisionVersion[];
+  reportBudgets?: import('../engine/reportModel').SavedBudgets;
+  siteRiskEvidence?: import('../engine/siteRisk').SiteEvidence[];
   id: string;
   projectId: string;
   name: string;
@@ -189,6 +195,8 @@ export interface Building {
     osmTags: Record<string, string>;
     nearbyFeatures: string[];
     lastCheckedAt: string;
+    osmStatus?: 'AVAILABLE' | 'PARTIAL' | 'UNAVAILABLE';
+    candidateCount?: number;
   };
 }
 
@@ -240,6 +248,9 @@ export interface Material {
 }
 
 export interface MaterialLayer {
+  physicalEvidence?: import('../engine/materialEvidence').PhysicalEvidence;
+  epdEvidence?: import('../engine/materialEvidence').EpdEvidence;
+  circularEvidence?: import('../engine/materialEvidence').CircularEvidence;
   id: string;
   materialId?: string;
   materialName: string;
@@ -289,6 +300,10 @@ export interface MaterialHypothesis {
   componentId: string;
   proposedClass: string;
   proposedMaterial: string;
+  scannerModel?: string;
+  scanImageObservations?: import('../engine/scanner').ScanOutput['imageObservations'];
+  scanSameComponent?: import('../engine/scanner').ScanOutput['sameComponent'];
+  scanPhotoIds?: string[];
   evidence: string[];
   uncertainties: string[];
   unobservableProperties: string[];
@@ -352,6 +367,7 @@ export interface CalculationTrace {
 }
 
 export interface Component {
+  hazardEvidence?: import('../engine/materialEvidence').HazardEvidence[];
   id: string;
   projectId: string;
   buildingId: string;
@@ -431,6 +447,9 @@ export interface CostItem {
   status: DataQualityStatus;
   uncertaintyPct?: number; // for sensitivity analysis
   sourceNote?: string;
+  priceBasis?: import('../engine/economics').PriceBasis;
+  priceDate?: string;
+  priceRegion?: string;
 }
 
 export interface EnvironmentalFactor {
@@ -556,7 +575,9 @@ export interface ReportArtifact {
   componentId: string;
   createdAt: string;
   createdBy: string;
-  format: 'PDF' | 'CSV' | 'JSON';
+  format: 'PDF' | 'CSV' | 'JSON' | 'XLSX';
+  buildingId?: string;
+  reportVersionId?: string;
   title: string;
 }
 
