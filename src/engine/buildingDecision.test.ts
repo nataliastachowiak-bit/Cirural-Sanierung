@@ -13,6 +13,32 @@ describe('QA07 building decision',()=>{
  it('requires energy factors, lifespan replacement plan and valid horizon',()=>{const v=variant();expect(evalV({...v,energy:[{...v.energy[0],factor:''}]}).co2).toBeNull();expect(evalV({...v,life:'3'}).lcc).toBeNull();expect(evaluateVariant({...common,horizon:'101'},v,[c],[s],[],true,0).lcc).toBeNull();});
  it('invalidates reviewed evidence after data changes',()=>{const v=variant();v.reviewFingerprint=fingerprint(common,v,[c],[s],[]);expect(evaluateVariant(common,{...v,carbon:'501'},[c],[s],[],true,0).eligible).toBe(false);});
  it('keeps explicit technical exclusions regardless of price',()=>{const v=variant();v.gates[DOMAINS[0]].status='EXCLUDED';expect(evalV(v).excluded).toBe(true);expect(aggregateCosts([c],[{...s,overallTechnicalStatus:'EXCLUDED'}],v,[],true).excluded).toBe(true);});
- it('blocks ranking with open alternatives, invalid weights and fewer than two eligible',()=>{const r=evalV(variant());const good={...r,eligible:true,excluded:false};expect(rankVariants([good,good,{...good,eligible:false},good],common.weights).ready).toBe(false);expect(rankVariants([good,good,good,good],{...common.weights,lcc:'-1'}).ready).toBe(false);expect(rankVariants([good,...Array(3).fill({...good,eligible:false,excluded:true})],common.weights).ready).toBe(false);});
- it('ranks eligible alternatives with transparent contributions and handles ties',()=>{const r=evalV(variant());const good={...r,eligible:true,excluded:false,metrics:{lcc:100,co2:100,energy:100,preserved:100,waste:100}};const worse={...good,name:'Komplettsanierung' as const,metrics:{...good.metrics,lcc:200}};const excluded={...good,eligible:false,excluded:true};const rank=rankVariants([good,worse,excluded,excluded],common.weights);expect(rank.winner).toBe(good.name);expect(rank.rows[0].score).toBeCloseTo(100);expect(rankVariants([good,{...good,name:'Komplettsanierung'},excluded,excluded],common.weights).winner).toBeNull();});
+ it('blocks ranking with open alternatives, invalid weights and fewer than two eligible',()=>{
+ const r=evalV(variant());const good={...r,eligible:true,excluded:false};
+ const b={...good,name:'Komplettsanierung' as const},c={...good,name:'Teilrückbau / Sanierung' as const},d={...good,name:'Rückbau / Neubau' as const};
+ expect(rankVariants([good,b,{...c,eligible:false},d],common.weights).ready).toBe(false);
+ expect(rankVariants([good,b,c,d],{...common.weights,lcc:'-1'}).ready).toBe(false);
+ expect(rankVariants([good,...[b,c,d].map(x=>({...x,eligible:false,excluded:true}))],common.weights).ready).toBe(false);
+ });
+ it('ranks eligible alternatives with transparent contributions and handles ties',()=>{
+ const r=evalV(variant());const good={...r,eligible:true,excluded:false,metrics:{lcc:100,co2:100,energy:100,preserved:100,waste:100}};
+ const worse={...good,name:'Komplettsanierung' as const,metrics:{...good.metrics,lcc:200}};
+ const c={...good,name:'Teilrückbau / Sanierung' as const,eligible:false,excluded:true},d={...c,name:'Rückbau / Neubau' as const};
+ const rank=rankVariants([good,worse,c,d],common.weights);expect(rank.ready).toBe(true);expect(rank.winner).toBe(good.name);expect(rank.rows[0].score).toBeCloseTo(100);
+ const tie=rankVariants([good,{...good,name:'Komplettsanierung'},c,d],common.weights);expect(tie.ready).toBe(true);expect(tie.winner).toBeNull();
+ });
+ it('rejects duplicate variants, including duplicate excluded alternatives',()=>{
+ const a={...evalV(variant()),eligible:true,excluded:false},b={...a,name:'Komplettsanierung' as const},c={...a,name:'Teilrückbau / Sanierung' as const,eligible:false,excluded:true};
+ expect(rankVariants([a,b,c,c],common.weights).ready).toBe(false);
+ });
+ it('blocks nonfinite metrics and nonfinite or zero weights',()=>{
+ const a={...evalV(variant()),eligible:true,excluded:false},b={...a,name:'Komplettsanierung' as const},c={...a,name:'Teilrückbau / Sanierung' as const},d={...a,name:'Rückbau / Neubau' as const};
+ for(const value of [null,NaN,Infinity,-Infinity])expect(rankVariants([a,b,c,{...d,metrics:{...d.metrics,lcc:value}}],common.weights).ready).toBe(false);
+ for(const lcc of ['Infinity','NaN','9'.repeat(310)])expect(rankVariants([a,b,c,d],{...common.weights,lcc}).ready).toBe(false);
+ expect(rankVariants([a,b,c,d],{lcc:'0',co2:'0',energy:'0',preserved:'0',waste:'0'}).ready).toBe(false);
+ });
+ it('never ranks an explicitly excluded alternative even with an inconsistent eligible flag',()=>{
+ const a={...evalV(variant()),eligible:true,excluded:false},b={...a,name:'Komplettsanierung' as const},c={...a,name:'Teilrückbau / Sanierung' as const,excluded:true,metrics:{...a.metrics,lcc:0}},d={...a,name:'Rückbau / Neubau' as const,excluded:true,eligible:false};
+ const result=rankVariants([a,b,c,d],common.weights);expect(result.ready).toBe(true);expect(result.rows.map(row=>row.name)).toEqual([a.name,b.name]);
+ });
 });
