@@ -195,14 +195,15 @@ export const BuildingIntelligenceView: React.FC = () => {
     const parsedYear = yearUnknown || !yearInput ? null : Number(yearInput);
     const typology = deriveAgeClassAndMaterials(parsedYear);
 
-    let nextLat = activeBuilding.location.latitude;
-    let nextLon = activeBuilding.location.longitude;
+    let nextLat: number | null = null;
+    let nextLon: number | null = null;
+    let nextRegion: string | undefined;
     let geocodingStatus = activeBuilding.location.geocodingStatus;
     let geocodingSource = activeBuilding.location.geocodingSource;
-    let ambiguityMatches = activeBuilding.location.ambiguityMatches;
-    let osmTags: Record<string, string> = activeBuilding.gisLayersSnapshot?.osmTags ?? {};
-    let nearbyFeatures: string[] = activeBuilding.gisLayersSnapshot?.nearbyFeatures ?? [];
-    let osmBuildingFound = activeBuilding.gisLayersSnapshot?.osmBuildingFound ?? false;
+    let ambiguityMatches: typeof activeBuilding.location.ambiguityMatches = undefined;
+    let osmTags: Record<string, string> = {};
+    let nearbyFeatures: string[] = [];
+    let osmBuildingFound = false;
 
     try {
       const geoRes = await fetch('/api/geo/geocode', {
@@ -213,8 +214,11 @@ export const BuildingIntelligenceView: React.FC = () => {
       const geoData = await geoRes.json();
 
       if (geoRes.ok && geoData.primary) {
-        nextLat = geoData.primary.lat;
-        nextLon = geoData.primary.lon;
+        if (geoData.status === 'VERIFIED') {
+          nextLat = geoData.primary.lat;
+          nextLon = geoData.primary.lon;
+          nextRegion = geoData.primary.state ?? undefined;
+        }
         geocodingStatus = geoData.status;
         geocodingSource = geoData.source;
         ambiguityMatches = geoData.matches;
@@ -225,6 +229,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         );
 
         // Fetch Overpass building footprint & nearby context
+        if (nextLat !== null && nextLon !== null) {
         const ctxRes = await fetch('/api/geo/building-context', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -236,10 +241,11 @@ export const BuildingIntelligenceView: React.FC = () => {
           nearbyFeatures = ctxData.nearbyFeatures ?? [];
           osmBuildingFound = Boolean(ctxData.buildingFound);
         }
+        }
       } else {
         geocodingStatus = 'UNAVAILABLE';
         setGeoStatusMsg(
-          geoData.message || 'Geokodierung aktuell nicht verfügbar. Bestehende Daten bleiben unverändert.'
+          geoData.message || 'Geokodierung aktuell nicht verfügbar. Koordinaten und GIS-Ergebnisse bleiben unbekannt.'
         );
       }
     } catch {
@@ -277,13 +283,17 @@ export const BuildingIntelligenceView: React.FC = () => {
             },
           ];
 
-    const parsedFootprint = footprintArea ? Number(footprintArea) : activeBuilding.geometry.footprintAreaM2;
+    const positiveNumber = (value: unknown): number | null => {
+      const n = Number(value);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const parsedFootprint = footprintArea ? positiveNumber(footprintArea) : null;
     const parsedFloors =
       floorsCount
-        ? Number(floorsCount)
+        ? positiveNumber(floorsCount)
         : osmTags['building:levels']
-        ? Number(osmTags['building:levels'])
-        : activeBuilding.geometry.floorsCount;
+        ? positiveNumber(osmTags['building:levels'])
+        : null;
 
     updateBuilding(
       activeProject.id,
@@ -294,7 +304,7 @@ export const BuildingIntelligenceView: React.FC = () => {
           houseNumber,
           postalCode,
           city,
-          stateRegion: 'Nordrhein-Westfalen',
+          stateRegion: nextRegion,
           country,
           latitude: nextLat,
           longitude: nextLon,
@@ -306,9 +316,9 @@ export const BuildingIntelligenceView: React.FC = () => {
           ...activeBuilding.geometry,
           footprintAreaM2: parsedFootprint,
           floorsCount: parsedFloors,
-          buildingHeightM: osmTags.height ? Number(osmTags.height) : activeBuilding.geometry.buildingHeightM,
-          roofShape: osmTags['roof:shape'] ?? activeBuilding.geometry.roofShape,
-          status: footprintArea ? 'USER_PROVIDED' : osmBuildingFound ? 'SOURCE_DATA' : activeBuilding.geometry.status,
+          buildingHeightM: positiveNumber(osmTags.height),
+          roofShape: osmTags['roof:shape'] ?? null,
+          status: parsedFootprint !== null ? 'USER_PROVIDED' : osmBuildingFound ? 'SOURCE_DATA' : 'UNKNOWN',
         },
         profile: {
           ...activeBuilding.profile,
@@ -565,8 +575,10 @@ export const BuildingIntelligenceView: React.FC = () => {
                         ...activeBuilding.location,
                         latitude: m.lat,
                         longitude: m.lon,
-                        geocodingStatus: 'VERIFIED',
+                        geocodingStatus: 'MANUAL',
+                        ambiguityMatches: [],
                       },
+                      gisLayersSnapshot: { osmBuildingFound: false, osmTags: {}, nearbyFeatures: [], lastCheckedAt: new Date().toISOString() },
                     })
                   }
                   className="block w-full text-left px-2 py-1 rounded hover:bg-white text-[11px] truncate"
