@@ -88,8 +88,8 @@ export function evaluateVariant(common:Common,v:Variant,components:Component[],s
 export type VariantResult=ReturnType<typeof evaluateVariant>;
 export function rankVariants(results:VariantResult[],weights:Common['weights']){
  const w=METRICS.map(k=>num(weights[k])),total=w.reduce<number>((s,x)=>s+(x??0),0);
- const ready=results.length===4&&w.every(x=>x!==null)&&total>0&&results.every(r=>r.excluded||r.eligible);
- const eligible=results.filter(r=>r.eligible);
+ const ready=results.length===4&&new Set(results.map(r=>r.name)).size===4&&w.every(x=>x!==null&&Number.isFinite(x)&&x>=0)&&Number.isFinite(total)&&total>0&&results.every(r=>r.excluded||(r.eligible&&METRICS.every(k=>r.metrics[k]!==null&&Number.isFinite(r.metrics[k]))));
+ const eligible=results.filter(r=>r.eligible&&!r.excluded);
  if(!ready||eligible.length<2)return {ready:false,rows:[],winner:null,reason:eligible.length<2?'Mindestens zwei nachweislich geeignete Alternativen erforderlich.':'Offene Nachweise oder ungültige Gewichte blockieren die Rangfolge.'};
  const rows=eligible.map(r=>{const contributions=Object.fromEntries(METRICS.map((k,i)=>{const vals=eligible.map(v=>v.metrics[k]!);const min=Math.min(...vals),max=Math.max(...vals);const norm=max===min?1:k==='preserved'?(r.metrics[k]!-min)/(max-min):(max-r.metrics[k]!)/(max-min);return [k,norm*w[i]!/total*100];})) as Record<Metric,number>;return {name:r.name,score:Object.values(contributions).reduce((a,b)=>a+b,0),contributions};}).sort((a,b)=>b.score-a.score);
  const tie=Math.abs(rows[0].score-rows[1].score)<0.000001;
