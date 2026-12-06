@@ -1,3 +1,4 @@
+import { fetchConstructionIndexTable } from './src/lib/genesisClient';
 import { validateScanResponse, validateDocumentResponse } from './src/lib/aiResponseValidation';
 import { validateUpload } from './src/lib/uploadValidation';
 import 'dotenv/config';
@@ -146,6 +147,15 @@ async function startServer() {
   });
 
   // GeoData Adapter: OpenStreetMap Nominatim Geocoder
+  app.post('/api/cost/genesis-table', async (_req: Request,res: Response)=>{
+    const result=await fetchConstructionIndexTable(process.env.GENESIS_TOKEN);
+    if(result.status!=='DOWNLOADED')return res.status(503).json({status:'UNKNOWN',reason:result.reason});
+    res.setHeader('Content-Type','application/zip');
+    res.setHeader('Content-Disposition','attachment; filename="Destatis-61261-0001.zip"');
+    res.setHeader('Cache-Control','no-store');
+    return res.send(Buffer.from(result.bytes));
+  });
+
   app.post('/api/geo/geocode', async (req: Request, res: Response) => {
     const parsed = GeocodeSchema.safeParse(req.body);
     if (!parsed.success) {
