@@ -880,10 +880,29 @@ function InvestmentPanel({scenario,onSave}:{scenario:Scenario;onSave:(input:Inve
 function PriceEvidencePanel({scenario,onSave}:{scenario:Scenario;onSave:(id:string,evidence:PriceEvidence,value:number)=>void}){
  const [id,setId]=useState('');
  const item=scenario.costItems.find(i=>i.id===id);
- return <section className="p-4 border rounded bg-[#F7F5EF] space-y-3"><h3 className="font-semibold">Regional Cost Intelligence – Preisquellenregister</h3><p>Manuelle Preisnachweise. Indexfortschreibung nur für vergleichbare Leistungen und dieselbe Indexreihe; keine automatische regionale Preisschätzung.</p><select className="border rounded p-2 w-full" value={id} onChange={e=>setId(e.target.value)}><option value="">Kostenposition wählen</option>{scenario.costItems.map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select>{item&&<PriceEvidenceForm key={item.id} item={item} onSave={(e,v)=>onSave(item.id,e,v)}/>}</section>;
+ return <section className="p-4 border rounded bg-[#F7F5EF] space-y-3"><h3 className="font-semibold">Regional Cost Intelligence – Preisquellenregister</h3><GenesisDownload/><p>Manuelle Preisnachweise. Indexfortschreibung nur für vergleichbare Leistungen und dieselbe Indexreihe; keine automatische regionale Preisschätzung.</p><select className="border rounded p-2 w-full" value={id} onChange={e=>setId(e.target.value)}><option value="">Kostenposition wählen</option>{scenario.costItems.map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select>{item&&<PriceEvidenceForm key={item.id} item={item} onSave={(e,v)=>onSave(item.id,e,v)}/>}</section>;
 }
 function PriceEvidenceForm({item,onSave}:{item:CostItem;onSave:(e:PriceEvidence,v:number)=>void}){
  const [draft,setDraft]=useState<PriceEvidence>(item.priceEvidence??{kind:'QUOTE',region:'',sourceRef:'',priceDate:'',unit:item.unit,basePrice:NaN,baseIndex:null,targetIndex:null,indexSeriesRef:''});
  const value=calculateDocumentedPrice(draft);
  return <div className="space-y-2"><select className="border rounded p-2" value={draft.kind} onChange={e=>setDraft({...draft,kind:e.target.value as PriceEvidence['kind']})}><option value="QUOTE">Angebot</option><option value="REFERENCE">Referenzpreis</option><option value="INDEX_ADJUSTED">Indexfortschreibung</option></select><div className="grid md:grid-cols-2 gap-2">{([['region','Region'],['sourceRef','Quelle / Angebotsnummer'],['priceDate','Preisstand (YYYY-MM-DD)'],['indexSeriesRef','Indexreihe und beide Berichtszeiträume']] as const).filter(([k])=>k!=='indexSeriesRef'||draft.kind==='INDEX_ADJUSTED').map(([k,label])=><label key={k}>{label}<input className="border rounded p-2 w-full" value={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.value})}/></label>)}{([['basePrice','Basispreis netto'],['baseIndex','Basisindex'],['targetIndex','Zielindex']] as const).filter(([k])=>k==='basePrice'||draft.kind==='INDEX_ADJUSTED').map(([k,label])=><label key={k}>{label}<input type="number" step="any" min="0" className="border rounded p-2 w-full" value={draft[k]===null||!Number.isFinite(draft[k])?'':draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.value===''?(k==='basePrice'?NaN:null):Number(e.target.value)})}/></label>)}</div><p>Einheit: {item.unit} · Ergebnis: {value===null?'UNKNOWN':value.toLocaleString('de-DE')+' EUR netto'}</p><button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2 disabled:opacity-50" disabled={value===null||draft.unit!==item.unit} onClick={()=>{if(value!==null&&draft.unit===item.unit)onSave(draft,value)}}>Preisnachweis übernehmen</button></div>;
+}
+
+function GenesisDownload(){
+ const [busy,setBusy]=useState(false);
+ const [message,setMessage]=useState('');
+ const download=async()=>{
+  setBusy(true);setMessage('');
+  try{
+   const response=await fetch('/api/cost/genesis-table',{method:'POST',signal:AbortSignal.timeout(20000)});
+   if(!response.ok){setMessage('UNKNOWN – amtlicher Abruf nicht verfügbar. Manuelle Preisnachweise bleiben möglich.');return;}
+   const blob=await response.blob();
+   const bytes=new Uint8Array(await blob.slice(0,4).arrayBuffer());
+   if(blob.size>5000000||bytes[0]!==80||bytes[1]!==75||bytes[2]!==3||bytes[3]!==4){setMessage('UNKNOWN – unerwartetes Dateiformat.');return;}
+   const url=URL.createObjectURL(blob);
+   const a=document.createElement('a');a.href=url;a.download='Destatis-61261-0001.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   setMessage('Datendatei zum Download übergeben. Inhalt, Indexreihe und Berichtszeitraum vor Verwendung prüfen.');
+  }catch{setMessage('UNKNOWN – Abruf fehlgeschlagen.');}finally{setBusy(false);}
+ };
+ return <div className="border border-[#063D2F]/20 rounded p-3 space-y-2"><strong>Amtliche Baupreisstatistik – Destatis</strong><p>GENESIS-Tabelle 61261-0001. Keine automatische Preisübernahme. Die Datei enthält keine projektspezifischen Angebotspreise.</p><button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2 disabled:opacity-50" disabled={busy} onClick={download}>{busy?'Abruf läuft…':'Amtliche Datendatei abrufen (ZIP)'}</button>{message&&<p role="status">{message}</p>}</div>;
 }
