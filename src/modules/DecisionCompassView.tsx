@@ -1,3 +1,4 @@
+import { addComponentCheckCost } from '../lib/scannerChecks';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Lock, Plus, Save, SlidersHorizontal } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -499,6 +500,17 @@ export const DecisionCompassView: React.FC = () => {
                         })}
                       </section>
                     )}
+                    <section className="p-4 border border-[#063D2F]/20 rounded bg-[#F7F5EF] space-y-3">
+                      <h3 className="font-semibold text-sm text-[#063D2F]">Bauteilprüfungen in die Kalkulation übernehmen</h3>
+                      <p>Vorgeschlagene Prüfungen sind keine bestätigten Schadensbefunde. Relevanz fachlich prüfen und Preisnachweis ergänzen.</p>
+                      {activeComponent.openInspectionRequirements.map(check=>{
+                        const next=addComponentCheckCost(activeScenario,activeComponent,check);
+                        return <div key={check} className="flex items-center justify-between gap-3 border-t border-[#101714]/10 pt-2">
+                          <span>{check}</span>
+                          <button type="button" disabled={next===activeScenario} className="px-3 py-2 rounded border border-[#063D2F] disabled:opacity-50" onClick={()=>upsertScenario(activeProject.id,next,'Bauteilprüfung zur Variante hinzugefügt: '+check)}>{next===activeScenario?'Übernommen':'+ Prüfkosten'}</button>
+                        </div>;
+                      })}
+                    </section>
                     {/* Editable Cost Items Table */}
                     <div className="overflow-x-auto border border-[#101714]/10 rounded">
                       <table className="w-full text-left">
