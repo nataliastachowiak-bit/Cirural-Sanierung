@@ -1,3 +1,4 @@
+import { pollutantCostCandidates, addPollutantCost } from '../lib/pollutantCosts';
 import { addComponentCheckCost } from '../lib/scannerChecks';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Lock, Plus, Save, SlidersHorizontal } from 'lucide-react';
@@ -509,6 +510,14 @@ export const DecisionCompassView: React.FC = () => {
                           <span>{check}</span>
                           <button type="button" disabled={next===activeScenario} className="px-3 py-2 rounded border border-[#063D2F] disabled:opacity-50" onClick={()=>upsertScenario(activeProject.id,next,'Bauteilprüfung zur Variante hinzugefügt: '+check)}>{next===activeScenario?'Übernommen':'+ Prüfkosten'}</button>
                         </div>;
+                      })}
+                    </section>
+                    <section className="p-4 border border-[#063D2F]/20 rounded bg-[#F7F5EF] space-y-3">
+                      <h3 className="font-semibold text-sm text-[#063D2F]">Schadstoff- und Entsorgungskosten</h3>
+                      <p>Nur relevante Positionen auswählen. Textbasierte Hinweise sind keine Befunde. Keine automatische Abfallfreigabe. Bereits erfasste Prüfungen auf Überschneidungen kontrollieren.</p>
+                      {pollutantCostCandidates(activeComponent).map(c=>{
+                        const next=addPollutantCost(activeScenario,activeComponent,c.id);
+                        return <div key={c.id} className="flex items-center justify-between gap-3 border-t border-[#101714]/10 pt-2"><span>{c.label}</span><button type="button" disabled={next===activeScenario} className="px-3 py-2 rounded border border-[#063D2F] disabled:opacity-50" onClick={()=>upsertScenario(activeProject.id,next,'Schadstoff-/Entsorgungsposition hinzugefügt: '+c.label)}>{next===activeScenario?'Übernommen':'+ Kostenposition'}</button></div>;
                       })}
                     </section>
                     {/* Editable Cost Items Table */}
