@@ -1,3 +1,4 @@
+import {serializeProfessionalWorkbook} from '../src/lib/professionalWorkbook';
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {createDemoSeed} from '../src/data/demoSeed';
 import {createRenovationPdf} from '../src/lib/renovationPdf';
@@ -16,7 +17,7 @@ const bytes=Buffer.from(pdf.output('arraybuffer'));
 if(bytes.subarray(0,5).toString()!=='%PDF-'||pdf.getNumberOfPages()<1)throw Error('Invalid PDF');
 writeFileSync('qa08-evidence/ResourceLoop-DEMO.pdf',bytes);
 const wb=appendBuildingSheets(createCostWorkbook(scenarios,project.name,component.name,true),project,building);
-XLSX.writeFile(wb,'qa08-evidence/ResourceLoop-DEMO.xlsx');
+writeFileSync('qa08-evidence/ResourceLoop-DEMO.xlsx',Buffer.from(await serializeProfessionalWorkbook(wb)));
 const reopened=XLSX.read(readFileSync('qa08-evidence/ResourceLoop-DEMO.xlsx'),{type:'buffer'});
 if(reopened.SheetNames.length!==13)throw Error('Unexpected sheet count');
 writeFileSync('qa08-evidence/manifest.json',JSON.stringify({data:'DEMO',commit:process.env.GITHUB_SHA??'LOCAL',pdfPages:pdf.getNumberOfPages(),pdfBytes:bytes.length,sheets:reopened.SheetNames,visualAcceptance:'PENDING'},null,2));
