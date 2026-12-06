@@ -1,3 +1,5 @@
+import * as XLSX from 'xlsx';
+import { createCostWorkbook } from '../lib/costWorkbook';
 import React, { useMemo } from 'react';
 import { jsPDF } from 'jspdf';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
@@ -36,6 +38,12 @@ export const ReportsView: React.FC = () => {
 
   const latestDecision = activeProject.decisions[0];
 
+  const exportXlsx=()=>{
+    if(!activeComponent)return;
+    const wb=createCostWorkbook(scenarios,activeProject.name,activeComponent.name,activeProject.isDemo);
+    XLSX.writeFile(wb,'ResourceLoop_Kosten_'+activeProject.id+'.xlsx');
+    addReportArtifact({id:'rep-'+crypto.randomUUID(),projectId:activeProject.id,componentId:activeComponent.id,createdAt:new Date().toISOString(),createdBy:state.currentUser.name,format:'XLSX',title:'Excel-Kostenexport '+activeProject.name});
+  };
   const exportCsv = () => {
     const header = [
       'Strategie',
@@ -187,6 +195,7 @@ export const ReportsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={!activeComponent||scenarios.length===0} onClick={exportXlsx} className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#063D2F] text-white text-xs disabled:opacity-50"><FileSpreadsheet className="w-4 h-4"/>Excel-Kalkulation (.xlsx)</button>
           <button
             type="button"
             onClick={exportCsv}
