@@ -1,5 +1,5 @@
 import { aggregateBuildingScenario } from '../lib/buildingScenarios';
-import type { Project } from '../types/resourceloop';
+import type { Project, Building } from '../types/resourceloop';
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Copy } from 'lucide-react';
@@ -8,7 +8,7 @@ import { calculateScenarioCosts } from '../engine/calculations';
 import { TechnicalStatusLabel } from '../components/ui/TrustBadge';
 
 export const ScenarioComparisonView: React.FC = () => {
-  const { activeProject, activeComponent, activeBuilding, duplicateScenario } = useWorkspace();
+  const { activeProject, activeComponent, activeBuilding, duplicateScenario, updateBuilding } = useWorkspace();
 
   const scenarios = useMemo(() => {
     if (!activeProject || !activeComponent) return [];
@@ -46,7 +46,7 @@ export const ScenarioComparisonView: React.FC = () => {
         </p>
       </div>
 
-      {activeBuilding && <BuildingScenarioPanel key={activeProject.id+':'+activeBuilding.id} project={activeProject} buildingId={activeBuilding.id}/>}
+      {activeBuilding && <BuildingScenarioPanel key={activeProject.id+':'+activeBuilding.id} project={activeProject} buildingId={activeBuilding.id} saved={activeBuilding.scenarioPlans} onSave={plans=>updateBuilding(activeProject.id,activeBuilding.id,{scenarioPlans:plans},'Gebäudevarianten als Entwurf gespeichert')}/>}
       {scenarios.length === 0 ? (
         <div className="bg-white border border-[#101714]/10 rounded-md p-8 text-center text-xs text-[#6E8276]">
           Noch keine Szenarien für dieses Bauteil angelegt. Bitte im Circular Decision Compass initialisieren.
@@ -243,14 +243,14 @@ export const ScenarioComparisonView: React.FC = () => {
   );
 };
 
-function BuildingScenarioPanel({project,buildingId}:{project:Project;buildingId:string}){
+function BuildingScenarioPanel({project,buildingId,saved,onSave}:{project:Project;buildingId:string;saved:Building['scenarioPlans'];onSave:(plans:NonNullable<Building['scenarioPlans']>)=>void}){
  const labels=['Bestand erhalten','Komplettsanierung','Teilrückbau','Neubau'];
- const [plans,setPlans]=useState<Record<string,Record<string,string>>>({});
+ const [plans,setPlans]=useState<Record<string,Record<string,string>>>(()=>Object.fromEntries(Object.entries(saved??{}).map(([k,v])=>[k,v.selection])));
  const [reviewed,setReviewed]=useState<Record<string,boolean>>({});
  const [scope,setScope]=useState<Record<string,boolean>>({});
  const components=project.components.filter(c=>c.buildingId===buildingId);
- return <section className="bg-white border rounded-md p-5 space-y-4"><h2 className="font-semibold">Gebäudevarianten – Kosten des erfassten Umfangs</h2><p className="text-xs">Manuelle Zusammenstellung je Bauteil. Variantenbezeichnungen sind keine automatisch geprüften Sanierungskonzepte. Neubau erfordert zusätzliche, vollständige Leistungsabgrenzung. Entwürfe werden hier nur temporär gehalten.</p><div className="grid lg:grid-cols-2 gap-3">{labels.map(label=>{
+ return <section className="bg-white border rounded-md p-5 space-y-4"><h2 className="font-semibold">Gebäudevarianten – Kosten des erfassten Umfangs</h2><p className="text-xs">Manuelle Zusammenstellung je Bauteil. Variantenbezeichnungen sind keine automatisch geprüften Sanierungskonzepte. Neubau erfordert zusätzliche, vollständige Leistungsabgrenzung. Zuordnungen können als Entwurf gespeichert werden. Prüfbestätigungen werden nach erneutem Öffnen bewusst zurückgesetzt.</p><button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2 text-xs" onClick={()=>onSave(Object.fromEntries(labels.map(label=>[label,{selection:plans[label]??{},savedAt:new Date().toISOString()}])))}>Gebäudevarianten speichern</button><div className="grid lg:grid-cols-2 gap-3">{labels.map(label=>{
  const plan=plans[label]??{};const result=aggregateBuildingScenario(project,buildingId,plan,!!reviewed[label],!!scope[label]);
- return <article key={label} className="border rounded p-3 space-y-2 text-xs"><h3 className="font-semibold text-sm text-[#063D2F]">{label}</h3>{components.map(c=><label key={c.id} className="block">{c.name}<select className="border rounded w-full p-2" value={plan[c.id]??''} onChange={e=>{setPlans({...plans,[label]:{...plan,[c.id]:e.target.value}});setReviewed({...reviewed,[label]:false});setScope({...scope,[label]:false});}}><option value="">Nicht zugeordnet</option>{project.scenarios.filter(s=>s.componentId===c.id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>)}<label className="block"><input type="checkbox" checked={!!reviewed[label]} onChange={e=>setReviewed({...reviewed,[label]:e.target.checked})}/> Gemeinschaftskosten und Überschneidungen geprüft</label><label className="block"><input type="checkbox" checked={!!scope[label]} onChange={e=>setScope({...scope,[label]:e.target.checked})}/> Erfasster Leistungsumfang vollständig geprüft</label><div>Zuordnung: {result.selectedCount}/{result.componentCount}</div><div>Bekannte Teilsumme: {result.knownPartialEur?.toLocaleString('de-DE')??'UNKNOWN'} EUR</div><strong>Netto im erfassten Umfang: {result.totalNetEur?.toLocaleString('de-DE')??'UNKNOWN'} EUR</strong><ul className="text-[#9A5B13]">{result.issues.map((x,i)=><li key={i}>{x}</li>)}</ul><p>Keine Gebäude-MCDA oder Freigabe aus dieser Kalkulation.</p></article>;
+ return <article key={label} className="border rounded p-3 space-y-2 text-xs"><h3 className="font-semibold text-sm text-[#063D2F]">{label}</h3>{components.map(c=><label key={c.id} className="block">{c.name}<select className="border rounded w-full p-2" value={plan[c.id]??''} onChange={e=>{setPlans({...plans,[label]:{...plan,[c.id]:e.target.value}});setReviewed({...reviewed,[label]:false});setScope({...scope,[label]:false});}}><option value="">Nicht zugeordnet</option>{project.scenarios.filter(s=>s.componentId===c.id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>)}<label className="block"><input type="checkbox" checked={!!reviewed[label]} onChange={e=>setReviewed({...reviewed,[label]:e.target.checked})}/> Gemeinschaftskosten und Überschneidungen geprüft</label><label className="block"><input type="checkbox" checked={!!scope[label]} onChange={e=>setScope({...scope,[label]:e.target.checked})}/> Erfasster Leistungsumfang vollständig geprüft</label><div>Zuordnung: {result.selectedCount}/{result.componentCount}</div><div>Bekannte Teilsumme: {result.knownPartialEur?.toLocaleString('de-DE')??'UNKNOWN'} EUR</div><strong>Netto im erfassten Umfang: {result.totalNetEur?.toLocaleString('de-DE')??'UNKNOWN'} EUR</strong><ul className="text-[#9A5B13]">{result.issues.map((x,i)=><li key={i}>{x}</li>)}</ul><div>Materialerhalt: {result.preservedKg?.toLocaleString('de-DE')??'UNKNOWN'} kg</div><div>Abfall: {result.wasteKg?.toLocaleString('de-DE')??'UNKNOWN'} kg</div><div>THG: {result.ghgKg?.toLocaleString('de-DE')??'UNKNOWN'} kg CO₂e</div><ul className="text-[#9A5B13]">{result.environmentalIssues.map(x=><li key={x}>{x}</li>)}</ul><p>Keine Gebäude-MCDA oder Freigabe aus dieser Kalkulation. Bilanzierung nur für erfassten und geprüften Umfang.</p></article>;
  })}</div></section>;
 }
