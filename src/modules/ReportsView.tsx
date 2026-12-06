@@ -1,6 +1,6 @@
+import {serializeProfessionalWorkbook} from '../lib/professionalWorkbook';
 import { appendBuildingSheets } from '../lib/buildingReport';
 import { csvRows, componentDecisions } from '../lib/reportSafety';
-import * as XLSX from 'xlsx';
 import { createCostWorkbook } from '../lib/costWorkbook';
 import React, { useMemo } from 'react';
 import { createRenovationPdf } from '../lib/renovationPdf';
@@ -42,11 +42,13 @@ export const ReportsView: React.FC = () => {
   const latestDecision = decisionHistory[0];
   const scopedReports = state.reports.filter(r=>r.projectId===activeProject.id&&r.componentId===(activeComponent?.id??'')).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
 
-  const exportXlsx=()=>{
+  const exportXlsx=async()=>{
     if(!activeComponent)return;
     const wb=createCostWorkbook(scenarios,activeProject.name,activeComponent.name,activeProject.isDemo);
     appendBuildingSheets(wb,activeProject,activeBuilding);
-    XLSX.writeFile(wb,'ResourceLoop_Kosten_'+activeProject.id+'.xlsx');
+    const bytes=await serializeProfessionalWorkbook(wb);
+    const blob=new Blob([new Uint8Array(bytes)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='ResourceLoop_Kosten_'+activeProject.id+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     addReportArtifact({id:'rep-'+crypto.randomUUID(),projectId:activeProject.id,componentId:activeComponent.id,createdAt:new Date().toISOString(),createdBy:state.currentUser.name,format:'XLSX',title:'Excel-Kostenexport '+activeProject.name});
   };
   const exportCsv = () => {
