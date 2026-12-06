@@ -32,26 +32,16 @@ export const MaterialIntelligenceView: React.FC = () => {
   const qty = activeComponent ? calculateComponentQuantities(activeComponent) : null;
 
   const flowChartData = useMemo(() => {
-    const stockKg = qty?.totalMassKg ?? 0;
-    if (!activeScenario) {
-      return [
-        { stage: 'Dokumentierter Bestand', masseKg: Math.round(stockKg), type: 'Bestand' },
-      ];
-    }
+    const mass = (value: number | null | undefined) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value * 100) / 100 : null;
+    const stock = { stage: qty?.massCompleteness === 'PARTIAL' ? 'Bekannte Teilmasse' : 'Bestand', masseKg: qty?.valid ? mass(qty.totalMassKg) : null };
+    if (!activeScenario) return [stock];
     const env = activeScenario.environmentalImpact;
-    const isKeep = activeScenario.strategyCode === 'R1_KEEP';
-    const isRepair = activeScenario.strategyCode === 'R2_REPAIR_REUSE';
-    const isRefurb = activeScenario.strategyCode === 'R3_REFURBISH';
-    const isReman = activeScenario.strategyCode === 'R4_REMANUFACTURE';
-
     return [
-      { stage: 'Bestand (Berechnet)', masseKg: Math.round(stockKg) },
-      { stage: 'Erhalt (R1)', masseKg: isKeep ? Math.round(env.preservedMaterialKg ?? 0) : 0 },
-      { stage: 'Reparatur / Reuse (R2)', masseKg: isRepair ? Math.round(env.reusePotentialKg ?? 0) : 0 },
-      { stage: 'Aufbereitung (R3)', masseKg: isRefurb ? Math.round(env.preservedMaterialKg ?? 0) : 0 },
-      { stage: 'Remanufacturing (R4)', masseKg: isReman ? Math.round(env.reusePotentialKg ?? 0) : 0 },
-      { stage: 'Recycling (R5)', masseKg: Math.round(env.recyclingMassKg ?? 0) },
-      { stage: 'Nicht verwertbarer Rest', masseKg: Math.round(env.expectedWasteKg ?? 0) },
+      stock,
+      { stage: 'Erhaltenes Material', masseKg: mass(env.preservedMaterialKg) },
+      { stage: 'Wiederverwendungspotenzial', masseKg: mass(env.reusePotentialKg) },
+      { stage: 'Recyclingmasse', masseKg: mass(env.recyclingMassKg) },
+      { stage: 'Erwarteter Abfall', masseKg: mass(env.expectedWasteKg) },
     ];
   }, [qty, activeScenario]);
 
@@ -72,7 +62,7 @@ export const MaterialIntelligenceView: React.FC = () => {
               Materialfluss-Analyse: Dokumentierter Bestand vs. Szenarioprognose
             </h2>
             <p className="text-xs text-[#6E8276]">
-              Bauteil: {activeComponent?.name ?? 'Kein Bauteil gewählt'} · Masse „Bestand“ ist deterministisch berechnet; Pfade R1–Rest sind Szenarioprognosen.
+              Bauteil: {activeComponent?.name ?? 'Kein Bauteil gewählt'} · Bekannte Teilmassen sind keine vollständige Bestandsmasse. Szenarioindikatoren können sich überschneiden und dürfen nicht addiert werden.
             </p>
           </div>
           {componentScenarios.length > 0 && (
@@ -90,6 +80,7 @@ export const MaterialIntelligenceView: React.FC = () => {
           )}
         </div>
 
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs">{flowChartData.map(row => <div key={row.stage} className="p-3 rounded border border-[#101714]/10"><div>{row.stage}</div><strong>{row.masseKg === null ? "UNKNOWN" : row.masseKg.toLocaleString("de-DE")+" kg"}</strong></div>)}</div>
         <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={flowChartData} layout="vertical" margin={{ top: 8, right: 24, left: 40, bottom: 8 }}>
