@@ -104,6 +104,8 @@ const CopilotSchema = z.object({
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use('/api', (_req,res,next)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');next();});
   app.use(express.json({ limit: '16mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -127,7 +129,7 @@ async function startServer() {
       const raw = fs.readFileSync(WORKSPACE_FILE, 'utf-8');
       res.json({ exists: true, state: JSON.parse(raw) });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Workspace read failed' });
+      res.status(500).json({ error: 'Workspace read failed' });
     }
   });
 
@@ -139,10 +141,11 @@ async function startServer() {
         return;
       }
       ensureWorkspaceDir();
-      fs.writeFileSync(WORKSPACE_FILE, JSON.stringify(body, null, 2), 'utf-8');
+      const temp=WORKSPACE_FILE+'.tmp';
+      try {fs.writeFileSync(temp, JSON.stringify(body, null, 2), {encoding:'utf-8',mode:0o600});fs.renameSync(temp,WORKSPACE_FILE);} finally {if(fs.existsSync(temp))fs.unlinkSync(temp);}
       res.json({ ok: true, savedAt: new Date().toISOString() });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Workspace save failed' });
+      res.status(500).json({ error: 'Workspace save failed' });
     }
   });
 
