@@ -102,7 +102,7 @@ export const MaterialIntelligenceView: React.FC = () => {
         <h2 className="text-base font-semibold">Schadstoff-Prüfregister</h2>
         <p className="text-xs">Einbaujahr: {activeComponent.installationYear ?? 'UNKNOWN'} · Hinweise sind keine Befunde. Fehlende Hinweise bedeuten keine Schadstofffreiheit. Abfallschlüssel und Laborergebnisse sind separat nachzuweisen.</p>
         <div className="grid md:grid-cols-2 gap-3">{screenPollutants(activeComponent).map(p=><article key={p.id} className="border rounded p-3 text-xs space-y-1">
-          <strong>{p.name}</strong><div>{p.context}</div><div>{p.matched?'Materialhinweis vorhanden – prüfen':'Kein Texthinweis – nicht ausgeschlossen'}</div><TrustStatusLabel status="UNKNOWN"/><div>{p.check}</div>
+          <strong>{p.name}</strong><div>{p.context}</div><div>{p.matched?'Materialhinweis vorhanden – prüfen':'Kein Texthinweis – nicht ausgeschlossen'}</div><TrustStatusLabel status="UNKNOWN"/><div>{p.historicalHint}</div><div>{p.check}</div>{p.sourceUrl && <a className="underline text-[#063D2F]" href={p.sourceUrl} target="_blank" rel="noopener noreferrer">Fachquelle öffnen</a>}
         </article>)}</div>
       </section>}
       {/* Material Library */}
