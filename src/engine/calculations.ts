@@ -252,8 +252,11 @@ export function calculateComponentQuantities(component: Component): ComponentQua
     }
 
     let gwpTotalKgCo2e: number | null = null;
-    if (massKg !== null && layer.gwpFactorKgCo2ePerKg !== null && layer.gwpStatus !== 'UNKNOWN') {
-      gwpTotalKgCo2e = roundTo(massKg * layer.gwpFactorKgCo2ePerKg, 2);
+    if (massKg !== null && Number.isFinite(massKg) && layer.gwpFactorKgCo2ePerKg !== null && Number.isFinite(layer.gwpFactorKgCo2ePerKg) && ['VERIFIED','SOURCE_DATA','USER_PROVIDED'].includes(layer.gwpStatus) && layer.gwpBoundary?.trim()) {
+      const value = roundTo(massKg * layer.gwpFactorKgCo2ePerKg, 2);
+      if (Number.isFinite(value)) gwpTotalKgCo2e = value;
+    } else {
+      layerWarnings.push('GWP nicht berechnet: Faktor, Systemgrenze oder belastbarer Datenstatus fehlt.');
     }
 
     return {
