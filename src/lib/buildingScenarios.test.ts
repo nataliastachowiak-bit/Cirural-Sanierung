@@ -1,0 +1,22 @@
+import {describe,it,expect} from 'vitest';
+import {createDemoSeed} from '../data/demoSeed';
+import {aggregateBuildingScenario} from './buildingScenarios';
+import type {Project,Scenario} from '../types/resourceloop';
+const seed=createDemoSeed().projects[0];
+const buildingId=seed.buildings[0].id;
+const c={...seed.components[0],id:'a',buildingId};
+const d={...c,id:'b'};
+const a:Scenario={...seed.scenarios[0],id:'sa',projectId:seed.id,componentId:c.id,overallTechnicalStatus:'PASSED',technicalConstraints:[],costItems:[{id:'p',category:'MATERIAL',label:'Synthetic',quantity:1,unit:'Stk',unitPriceNetEur:100,status:'SOURCE_DATA'}],environmentalImpact:{...seed.scenarios[0].environmentalImpact,status:'SOURCE_DATA',preservedMaterialKg:20,expectedWasteKg:5,ghgEmissionsKgCo2e:50,systemBoundary:'A1-A3',functionalEquivalenceNote:'synthetic scope',serviceLifeYears:30}};
+const b:Scenario={...a,id:'sb',componentId:d.id};
+const project:Project={...seed,components:[c,d],scenarios:[a,b]};
+const selection={a:'sa',b:'sb'};
+const calc=(p=project,s=selection,review=true,scope=true)=>aggregateBuildingScenario(p,buildingId,s,review,scope);
+describe('QA-07 building aggregation',()=>{
+ it('aggregates complete reviewed scope',()=>{const r=calc();expect(r.totalNetEur).toBe(200);expect(r.preservedKg).toBe(40);expect(r.wasteKg).toBe(10);expect(r.ghgKg).toBe(100);});
+ it('blocks missing or foreign assignments',()=>{expect(calc(project,{a:'sa',b:''}).totalNetEur).toBeNull();expect(calc(project,{a:'sb',b:'sb'}).totalNetEur).toBeNull();});
+ it('requires scope and shared cost reviews',()=>{expect(calc(project,selection,false,true).totalNetEur).toBeNull();expect(calc(project,selection,true,false).ghgKg).toBeNull();});
+ it('does not count identical shared environmental costs twice',()=>{const item={...a.costItems[0],id:'environment-check:building:risk'};const r=calc({...project,scenarios:[{...a,costItems:[item]},{...b,costItems:[item]}]});expect(r.totalNetEur).toBeNull();expect(r.knownPartialEur).toBe(100);});
+ it('blocks incompatible carbon boundaries',()=>expect(calc({...project,scenarios:[a,{...b,environmentalImpact:{...b.environmentalImpact,systemBoundary:'A1-C4'}}]}).ghgKg).toBeNull());
+ it('preserves missing or hypothetical material data',()=>expect(calc({...project,scenarios:[a,{...b,environmentalImpact:{...b.environmentalImpact,status:'AI_HYPOTHESIS'}}]}).preservedKg).toBeNull());
+ it('does not mark technically unresolved variants decision-ready',()=>expect(calc({...project,scenarios:[a,{...b,overallTechnicalStatus:'EXPERT_REVIEW_REQUIRED'}]}).decisionReady).toBe(false));
+});
