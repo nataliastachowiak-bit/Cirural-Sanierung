@@ -178,6 +178,7 @@ export interface BuildingZone {
 }
 
 export interface Building {
+  scenarioPlans?: Record<string, {selection:Record<string,string>; savedAt:string}>;
   id: string;
   projectId: string;
   name: string;
