@@ -12,20 +12,35 @@ export function createRenovationPdf(activeProject:Project,activeBuilding:Buildin
  const decisionHistory=componentDecisions(activeProject,activeComponent?.id);
  const latestDecision=decisionHistory[0];
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    let y = 18;
-    const addLine = (text: string, size = 10, bold = false) => {
-      doc.setFont('helvetica', bold ? 'bold' : 'normal');
-      doc.setFontSize(size);
-      const lines = doc.splitTextToSize(text, 175);
-      const step=Math.max(4,size*0.45);
-      for(const line of lines){if(y+step>280){doc.addPage();y=18;}doc.text(line,16,y);y+=step;}
-      y+=2;
+    let y=27;
+    const pageHeader=()=>{
+      doc.setFillColor(6,61,47);doc.rect(0,0,210,16,'F');
+      doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(255);
+      doc.text('RESOURCELOOP AI',16,10);
+      doc.setFontSize(9);doc.text(activeProject.isDemo?'DEMO / TESTDATEN':'REAL / PROJEKTDATEN',194,10,{align:'right'});
+      doc.setDrawColor(198,164,90);doc.setLineWidth(0.7);doc.line(16,19,194,19);
+      doc.setTextColor(16,23,20);
     };
-
-    addLine('ResourceLoop AI — Sanierungsentscheidungsbericht', 15, true);
-    addLine('Hinweis: Entscheidungsunterstützung, kein zertifiziertes technisches Gutachten.', 9, false);
-    y += 3;
-
+    const newPage=()=>{doc.addPage();pageHeader();y=27;};
+    const addLine=(text:string,size=10,bold=false)=>{
+      // Built-in Helvetica is not a full Unicode font. Normalize supported technical symbols.
+      text=text.replace(/₂/g,'2').replace(/₃/g,'3').replace(/→/g,'->').replace(/≥/g,'>=').replace(/≤/g,'<=');
+      const configure=()=>{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(bold?6:16,bold?61:23,bold?47:20);};
+      configure();
+      const lines:string[]=doc.splitTextToSize(text,176);
+      const step=Math.max(4.4,size*0.43);
+      // Keep short headings and at least two subsequent body lines on the same page.
+      if(bold&&y+lines.length*step+12>274){newPage();configure();}
+      for(const line of lines){if(y+step>274){newPage();configure();}doc.text(line,16,y);y+=step;}
+      y+=bold?3:2;
+    };
+    pageHeader();
+    doc.setFillColor(247,245,239);doc.roundedRect(16,25,178,38,2,2,'F');
+    y=35;
+    addLine('Circular Renovation Report',18,true);
+    addLine('Technik | Wirtschaftlichkeit | Umwelt | Entscheidung',10);
+    addLine('Entscheidungsunterstuetzung – kein technisches Gutachten.',9);
+    y=Math.max(y+5,70);
     addLine(`1. Executive Summary & 2. Projektbeschreibung`, 12, true);
     addLine(`Projekt: ${activeProject.name} (${activeProject.isDemo ? 'DEMO' : 'REAL'})`);
     addLine(`Status: ${activeProject.status} | Eigentümer: ${activeProject.ownerName}`);
