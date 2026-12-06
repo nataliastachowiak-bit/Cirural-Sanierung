@@ -522,6 +522,7 @@ export const DecisionCompassView: React.FC = () => {
                         return <div key={c.id} className="flex items-center justify-between gap-3 border-t border-[#101714]/10 pt-2"><span>{c.label}</span><button type="button" disabled={next===activeScenario} className="px-3 py-2 rounded border border-[#063D2F] disabled:opacity-50" onClick={()=>upsertScenario(activeProject.id,next,'Schadstoff-/Entsorgungsposition hinzugefügt: '+c.label)}>{next===activeScenario?'Übernommen':'+ Kostenposition'}</button></div>;
                       })}
                     </section>
+                    <DurationPanel key={'duration-'+activeScenario.id} scenario={activeScenario} onSave={(days,source)=>upsertScenario(activeProject.id,{...activeScenario,documentedDurationDays:days,durationSource:source},'Zeitaufwand dokumentiert')} />
                     <InvestmentPanel key={activeScenario.id} scenario={activeScenario} onSave={input=>upsertScenario(activeProject.id,{...activeScenario,investmentInputs:input},'Wirtschaftlichkeitsannahmen aktualisiert')} />
                     <PriceEvidencePanel key={activeScenario.id} scenario={activeScenario} onSave={(id,evidence,value)=>updateCostItemField(id,{priceEvidence:evidence,unitPriceNetEur:value,status:evidence.kind==='INDEX_ADJUSTED'?'CALCULATED':'USER_PROVIDED',sourceNote:evidence.sourceRef+' · '+evidence.region+' · '+evidence.priceDate+' · '+evidence.kind})}/>
                     {/* Editable Cost Items Table */}
@@ -905,4 +906,12 @@ function GenesisDownload(){
   }catch{setMessage('UNKNOWN – Abruf fehlgeschlagen.');}finally{setBusy(false);}
  };
  return <div className="border border-[#063D2F]/20 rounded p-3 space-y-2"><strong>Amtliche Baupreisstatistik – Destatis</strong><p>GENESIS-Tabelle 61261-0001. Keine automatische Preisübernahme. Die Datei enthält keine projektspezifischen Angebotspreise.</p><button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2 disabled:opacity-50" disabled={busy} onClick={download}>{busy?'Abruf läuft…':'Amtliche Datendatei abrufen (ZIP)'}</button>{message&&<p role="status">{message}</p>}</div>;
+}
+
+function DurationPanel({scenario,onSave}:{scenario:Scenario;onSave:(days:number|null,source:string)=>void}){
+ const [days,setDays]=useState(String(scenario.documentedDurationDays??''));
+ const [source,setSource]=useState(scenario.durationSource??'');
+ const n=days.trim()===''?null:Number(days);
+ const valid=n===null||(Number.isFinite(n)&&n>=0&&n<=36500&&Boolean(source.trim()));
+ return <section className="p-4 border rounded bg-[#F7F5EF] space-y-3"><h3 className="font-semibold">Dokumentierter Zeitaufwand</h3><p>Vergleichbare Ausführungsdauer in Kalendertagen, gleicher Leistungsumfang und dokumentierte Quelle. Ohne Nachweis keine Zeitbewertung.</p><div className="grid md:grid-cols-2 gap-3"><label>Kalendertage<input className="border rounded p-2 w-full" type="number" min="0" max="36500" step="any" value={days} onChange={e=>setDays(e.target.value)}/></label><label>Quelle / Terminplan<input className="border rounded p-2 w-full" value={source} onChange={e=>setSource(e.target.value)}/></label></div><button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2 disabled:opacity-50" disabled={!valid} onClick={()=>{if(valid)onSave(n,n===null?'':source.trim())}}>Zeitaufwand speichern</button></section>;
 }
