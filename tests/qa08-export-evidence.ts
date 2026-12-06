@@ -1,4 +1,4 @@
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {createDemoSeed} from '../src/data/demoSeed';
 import {createRenovationPdf} from '../src/lib/renovationPdf';
 import {createCostWorkbook} from '../src/lib/costWorkbook';
@@ -17,7 +17,7 @@ if(bytes.subarray(0,5).toString()!=='%PDF-'||pdf.getNumberOfPages()<1)throw Erro
 writeFileSync('qa08-evidence/ResourceLoop-DEMO.pdf',bytes);
 const wb=appendBuildingSheets(createCostWorkbook(scenarios,project.name,component.name,true),project,building);
 XLSX.writeFile(wb,'qa08-evidence/ResourceLoop-DEMO.xlsx');
-const reopened=XLSX.readFile('qa08-evidence/ResourceLoop-DEMO.xlsx');
+const reopened=XLSX.read(readFileSync('qa08-evidence/ResourceLoop-DEMO.xlsx'),{type:'buffer'});
 if(reopened.SheetNames.length!==13)throw Error('Unexpected sheet count');
 writeFileSync('qa08-evidence/manifest.json',JSON.stringify({data:'DEMO',commit:process.env.GITHUB_SHA??'LOCAL',pdfPages:pdf.getNumberOfPages(),pdfBytes:bytes.length,sheets:reopened.SheetNames,visualAcceptance:'PENDING'},null,2));
 console.log('QA08 export evidence:',pdf.getNumberOfPages(),'PDF pages;',reopened.SheetNames.length,'worksheets');
