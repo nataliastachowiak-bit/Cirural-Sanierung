@@ -1,3 +1,4 @@
+import { appendBuildingSheets, buildingReport } from '../lib/buildingReport';
 import { csvRows, componentDecisions } from '../lib/reportSafety';
 import * as XLSX from 'xlsx';
 import { createCostWorkbook } from '../lib/costWorkbook';
@@ -44,6 +45,7 @@ export const ReportsView: React.FC = () => {
   const exportXlsx=()=>{
     if(!activeComponent)return;
     const wb=createCostWorkbook(scenarios,activeProject.name,activeComponent.name,activeProject.isDemo);
+    appendBuildingSheets(wb,activeProject,activeBuilding);
     XLSX.writeFile(wb,'ResourceLoop_Kosten_'+activeProject.id+'.xlsx');
     addReportArtifact({id:'rep-'+crypto.randomUUID(),projectId:activeProject.id,componentId:activeComponent.id,createdAt:new Date().toISOString(),createdBy:state.currentUser.name,format:'XLSX',title:'Excel-Kostenexport '+activeProject.name});
   };
@@ -176,6 +178,18 @@ export const ReportsView: React.FC = () => {
     }
 
     for(const d of decisionHistory)addLine(`Historie v${d.version} | ${d.decisionDate} | ${d.humanDecisionStrategy} | ${d.approval.decisionStatus}`);
+    const report=buildingReport(activeProject,activeBuilding);
+    addLine('Anhang A – Gebäudevarianten (gespeicherte Entwürfe)',12,true);
+    addLine('Prüfbestätigungen werden nicht gespeichert. Keine exportierte Gebäude-MCDA-Rangfolge; erneute Prüfung erforderlich.');
+    for(const x of report.variants){addLine(x.name,11,true);addLine(`Entwurf: ${x.savedAt??'UNKNOWN'}; Zuordnung ${x.selectedCount}/${x.componentCount}; bekannte Bauteil-Teilsumme ${x.knownPartialEur??'UNKNOWN'} EUR; Restkosten (Eingabe) ${x.basis.residualNetEur??'UNKNOWN'} EUR; Quelle ${x.basis.residualSource||'UNKNOWN'}; Dauer ${x.basis.durationDays??'UNKNOWN'} Tage; Zeitquelle ${x.basis.durationSource||'UNKNOWN'}; Funktion ${x.basis.functionalScope||'UNKNOWN'}; Preisbasis ${x.basis.priceBasis||'UNKNOWN'}; Umweltbilanzquelle ${x.basis.environmentalCoverageSource||'UNKNOWN'}`);for(const a of x.assignments)addLine(a.component+': '+a.scenario);addLine(x.issues.join('; '));}
+    addLine('Anhang B – Material- und Schadstoffkataster des Gebäudes',12,true);
+    for(const {component,layer:l} of report.materials)addLine(`${component}: ${l.materialName}; ${l.thicknessValue} ${l.thicknessUnit}; Dichte ${l.densityKgM3??'UNKNOWN'} kg/m³ (${l.densityStatus})`);
+    for(const {component,e} of report.evidence)addLine(`${component}: ${e.kind} | ${e.parameter} | ${e.result} ${e.unit} | ${e.sourceRef} | ${e.sampleRef} | ${e.status}`);
+    for(const p of report.pollutants)addLine(`${p.component}: ${p.name}; Befund UNKNOWN; ${p.matched?'Textindiz':'kein Textindiz – keine Entwarnung'}; ${p.historicalHint}; ${p.check}; ${p.sourceUrl??'Quelle offen'}`);
+    addLine('Anhang C – Offene Prüfanforderungen',12,true);
+    for(const x of report.checks)addLine(`${x.component} | ${x.scenario}: ${x.text}`);
+    addLine('Anhang D – Bauteil-MCDA',12,true);
+    for(const m of report.mcda){addLine(m.component,11,true);for(const row of m.result.rows)addLine(`${row.name}: ${m.result.canProduceFinalRanking&&row.rank!==null?'Rang '+row.rank+' / Score '+row.normalizedScore:'GESPERRT'}; ${[...m.result.blockingReasons,...row.missingCriticalCriteria].join('; ')}`);}
     doc.save(`ResourceLoop_Bericht_${activeProject.id}.pdf`);
     addReportArtifact({
       id: `rep-${Date.now()}`,
