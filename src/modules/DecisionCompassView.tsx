@@ -1,3 +1,4 @@
+import { analyzeInvestment, type InvestmentInputs } from '../lib/investmentAnalysis';
 import { pollutantCostCandidates, addPollutantCost } from '../lib/pollutantCosts';
 import { addComponentCheckCost } from '../lib/scannerChecks';
 import React, { useMemo, useState } from 'react';
@@ -520,6 +521,7 @@ export const DecisionCompassView: React.FC = () => {
                         return <div key={c.id} className="flex items-center justify-between gap-3 border-t border-[#101714]/10 pt-2"><span>{c.label}</span><button type="button" disabled={next===activeScenario} className="px-3 py-2 rounded border border-[#063D2F] disabled:opacity-50" onClick={()=>upsertScenario(activeProject.id,next,'Schadstoff-/Entsorgungsposition hinzugefügt: '+c.label)}>{next===activeScenario?'Übernommen':'+ Kostenposition'}</button></div>;
                       })}
                     </section>
+                    <InvestmentPanel key={activeScenario.id} scenario={activeScenario} onSave={input=>upsertScenario(activeProject.id,{...activeScenario,investmentInputs:input},'Wirtschaftlichkeitsannahmen aktualisiert')} />
                     {/* Editable Cost Items Table */}
                     <div className="overflow-x-auto border border-[#101714]/10 rounded">
                       <table className="w-full text-left">
@@ -856,3 +858,19 @@ export const DecisionCompassView: React.FC = () => {
     </div>
   );
 };
+
+function InvestmentPanel({scenario,onSave}:{scenario:Scenario;onSave:(input:InvestmentInputs)=>void}){
+ const initial:InvestmentInputs=scenario.investmentInputs??{reservePct:null,baselineEnergyKwh:null,scenarioEnergyKwh:null,energyPriceEurKwh:null,baselineScenarioCostEur:null,sourceRef:''};
+ const [draft,setDraft]=useState(initial);
+ const fields=[['reservePct','Risikoreserve (%)'],['baselineEnergyKwh','Referenzverbrauch (kWh/Jahr)'],['scenarioEnergyKwh','Szenarioverbrauch (kWh/Jahr)'],['energyPriceEurKwh','Energiepreis netto (EUR/kWh)'],['baselineScenarioCostEur','Referenzinvestition inkl. Reserve netto (EUR)']] as const;
+ const result=analyzeInvestment(scenario,draft);
+ const format=(x:number|null)=>x===null?'UNKNOWN':x.toLocaleString('de-DE',{maximumFractionDigits:2});
+ return <section className="p-4 border border-[#063D2F]/20 rounded bg-[#F7F5EF] space-y-3">
+ <h3 className="font-semibold text-sm text-[#063D2F]">Wirtschaftlichkeit und Risikoreserve</h3>
+ <p>Referenz und Variante müssen denselben Umfang, Preisstand und Energiebezug haben. Einfache energetische Amortisation ohne Diskontierung, Wartung oder Preissteigerung; keine vollständige Wirtschaftlichkeitsbewertung.</p>
+ <div className="grid md:grid-cols-2 gap-3">{fields.map(([key,label])=><label key={key} className="flex flex-col gap-1">{label}<input type="number" min="0" max={key==='reservePct'?100:undefined} step="any" className="border rounded p-2" value={draft[key]??''} onChange={e=>setDraft({...draft,[key]:e.target.value===''?null:Number(e.target.value)})}/></label>)}</div>
+ <label className="flex flex-col gap-1">Quellen und Annahmen<input className="border rounded p-2" value={draft.sourceRef} onChange={e=>setDraft({...draft,sourceRef:e.target.value})}/></label>
+ <div className="grid md:grid-cols-3 gap-2">{([['Reserve (EUR)',result.reserve],['Budget inkl. Reserve (EUR)',result.budget],['Energieeinsparung (kWh/Jahr)',result.energySavingsKwh],['Energiekosteneinsparung (EUR/Jahr)',result.annualSavingsEur],['Mehrinvestition (EUR)',result.incrementalInvestmentEur],['Einfache Amortisation (Jahre)',result.simpleEnergyPaybackYears]] as const).map(([label,value])=><div key={label} className="border rounded bg-white p-3"><div>{label}</div><strong>{format(value)}</strong></div>)}</div>
+ <button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2" disabled={!draft.sourceRef.trim()} onClick={()=>onSave(draft)}>Annahmen speichern</button>
+ </section>;
+}
