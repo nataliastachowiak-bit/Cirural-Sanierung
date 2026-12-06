@@ -1,0 +1,21 @@
+import {describe,it,expect} from 'vitest';
+import {createDemoSeed} from '../data/demoSeed';
+import {calculateScenarioCosts} from '../engine/calculations';
+import {analyzeInvestment} from './investmentAnalysis';
+import type {Scenario,CostItem} from '../types/resourceloop';
+const item:CostItem={id:'test',category:'MATERIAL',label:'Test',quantity:1,unit:'Psch',unitPriceNetEur:42800,status:'SOURCE_DATA',uncertaintyPct:10,sourceNote:'synthetic test'};
+const scenario:Scenario={...createDemoSeed().projects[0].scenarios[0],costItems:[item],vatRatePct:19,annualMaintenanceEur:1000,documentedResidualValueEur:0,analysisHorizonYears:10,discountRatePct:0};
+const input={reservePct:10,baselineEnergyKwh:35000,scenarioEnergyKwh:20000,energyPriceEurKwh:0.25,baselineScenarioCostEur:25000,sourceRef:'synthetic test'};
+describe('QA-06 financial safeguards',()=>{
+ it('calculates reference totals and VAT',()=>{const r=calculateScenarioCosts(scenario);expect(r.totalNetEur).toBe(42800);expect(r.totalGrossEur).toBe(50932);expect(r.lifecycleCostNetEur).toBe(52800);});
+ it('rejects extreme line products',()=>expect(calculateScenarioCosts({...scenario,costItems:[{...item,quantity:1e308}]}).totalNetEur).toBeNull());
+ it('rejects aggregate overflow',()=>expect(calculateScenarioCosts({...scenario,costItems:[{...item,unitPriceNetEur:6e8},{...item,id:'2',unitPriceNetEur:6e8}]}).totalNetEur).toBeNull());
+ it('rejects hypothetical prices',()=>expect(calculateScenarioCosts({...scenario,costItems:[{...item,status:'AI_HYPOTHESIS'}]}).totalNetEur).toBeNull());
+ it('does not assume missing uncertainty is zero',()=>expect(calculateScenarioCosts({...scenario,costItems:[{...item,uncertaintyPct:undefined}]}).sensitivityRangeEur.lowNetEur).toBeNull());
+ it('rejects invalid uncertainty',()=>expect(calculateScenarioCosts({...scenario,costItems:[{...item,uncertaintyPct:150}]}).sensitivityRangeEur.highNetEur).toBeNull());
+ it('rejects invalid VAT',()=>expect(calculateScenarioCosts({...scenario,vatRatePct:-1}).totalGrossEur).toBeNull());
+ it('requires documented residual and bounded horizon',()=>{expect(calculateScenarioCosts({...scenario,documentedResidualValueEur:null}).lifecycleCostNetEur).toBeNull();expect(calculateScenarioCosts({...scenario,analysisHorizonYears:1e9}).lifecycleCostNetEur).toBeNull();});
+ it('calculates reserve and incremental payback',()=>{const r=analyzeInvestment(scenario,input);expect(r.reserve).toBe(4280);expect(r.budget).toBe(47080);expect(r.annualSavingsEur).toBe(3750);expect(r.simpleEnergyPaybackYears).toBe(5.89);});
+ it('requires source and positive savings',()=>{expect(analyzeInvestment(scenario,{...input,sourceRef:''}).budget).toBeNull();expect(analyzeInvestment(scenario,{...input,scenarioEnergyKwh:40000}).simpleEnergyPaybackYears).toBeNull();});
+ it('rejects invalid reserve and unknown investment',()=>{expect(analyzeInvestment(scenario,{...input,reservePct:101}).budget).toBeNull();expect(analyzeInvestment({...scenario,costItems:[]},input).budget).toBeNull();});
+});
