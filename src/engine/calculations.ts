@@ -396,163 +396,59 @@ export interface McdaEvaluationRow {
 }
 
 export function evaluateMcdaScenarios(
-  scenarios: Scenario[],
-  weights: McdaWeights
-): {
-  canProduceFinalRanking: boolean;
-  blockingReasons: string[];
-  rows: McdaEvaluationRow[];
-} {
-  const circularOrBench = scenarios;
-  const costSummaries = new Map(circularOrBench.map((s) => [s.id, calculateScenarioCosts(s)]));
-
-  const validNetCosts = circularOrBench
-    .map((s) => costSummaries.get(s.id)?.totalNetEur)
-    .filter((v): v is number => v !== null && v !== undefined && v > 0);
-  const minCost = validNetCosts.length ? Math.min(...validNetCosts) : null;
-  const maxCost = validNetCosts.length ? Math.max(...validNetCosts) : null;
-
-  const validPreserved = circularOrBench
-    .map((s) => s.environmentalImpact.preservedMaterialKg)
-    .filter((v): v is number => v !== null && v >= 0);
-  const maxPreserved = validPreserved.length ? Math.max(...validPreserved) : null;
-
-  const validGhg = circularOrBench
-    .map((s) => s.environmentalImpact.ghgEmissionsKgCo2e)
-    .filter((v): v is number => v !== null);
-  const minGhg = validGhg.length ? Math.min(...validGhg) : null;
-  const maxGhg = validGhg.length ? Math.max(...validGhg) : null;
-
-  const weightSum =
-    weights.technicalSuitability +
-    weights.economicViability +
-    weights.environmentalImpact +
-    weights.resourcePotential +
-    weights.timeEffort +
-    weights.dataQuality;
-
-  const blockingReasons: string[] = [];
-
-  const rows: McdaEvaluationRow[] = circularOrBench.map((s) => {
-    const cost = costSummaries.get(s.id)!;
-    const missingCritical: string[] = [];
-
-    if (s.overallTechnicalStatus === 'UNKNOWN') {
-      missingCritical.push('Technischer Status unbekannt');
-    }
-    if (!cost.isComplete) {
-      missingCritical.push(`Fehlende Kostenpositionen (${cost.missingPositionsCount})`);
-    }
-    if (s.environmentalImpact.status === 'UNKNOWN' || s.environmentalImpact.ghgEmissionsKgCo2e === null) {
-      missingCritical.push('Fehlende Umwelt-/CO₂e-Daten');
-    }
-
-    const techScoreMap: Record<TechnicalStatus, number | null> = {
-      PASSED: 100,
-      CONDITIONALLY_POSSIBLE: 70,
-      EXPERT_REVIEW_REQUIRED: 45,
-      EXCLUDED: 0,
-      UNKNOWN: null,
-    };
-
-    const techScore = techScoreMap[s.overallTechnicalStatus];
-
-    let econScore: number | null = null;
-    if (cost.totalNetEur !== null && minCost !== null && maxCost !== null) {
-      econScore = maxCost === minCost ? 100 : roundTo(((maxCost - cost.totalNetEur) / (maxCost - minCost)) * 80 + 20, 1);
-    }
-
-    let envScore: number | null = null;
-    if (s.environmentalImpact.ghgEmissionsKgCo2e !== null && minGhg !== null && maxGhg !== null) {
-      envScore =
-        maxGhg === minGhg
-          ? 100
-          : roundTo(((maxGhg - s.environmentalImpact.ghgEmissionsKgCo2e) / (maxGhg - minGhg)) * 80 + 20, 1);
-    }
-
-    let resScore: number | null = null;
-    if (s.environmentalImpact.preservedMaterialKg !== null && maxPreserved !== null && maxPreserved > 0) {
-      resScore = roundTo((s.environmentalImpact.preservedMaterialKg / maxPreserved) * 100, 1);
-    } else if (s.environmentalImpact.preservedMaterialKg === 0) {
-      resScore = 0;
-    }
-
-    const timeEffortMap: Record<Scenario['strategyCode'], number> = {
-      R1_KEEP: 95,
-      R2_REPAIR_REUSE: 80,
-      R3_REFURBISH: 60,
-      R4_REMANUFACTURE: 40,
-      R5_RECYCLE: 70,
-      CONVENTIONAL_REPLACEMENT: 65,
-    };
-    const timeScore = timeEffortMap[s.strategyCode];
-
-    const dataQualityScore = roundTo(
-      (cost.completenessPct + (s.environmentalImpact.ghgEmissionsKgCo2e !== null ? 100 : 30) + (techScore !== null ? 100 : 20)) / 3,
-      1
-    );
-
-    const isExcluded = s.overallTechnicalStatus === 'EXCLUDED';
-    const hasMissing = missingCritical.length > 0;
-
-    let normalizedScore: number | null = null;
-    if (!isExcluded && !hasMissing && weightSum > 0 && techScore !== null && econScore !== null && envScore !== null && resScore !== null) {
-      normalizedScore = roundTo(
-        (techScore * weights.technicalSuitability +
-          econScore * weights.economicViability +
-          envScore * weights.environmentalImpact +
-          resScore * weights.resourcePotential +
-          timeScore * weights.timeEffort +
-          dataQualityScore * weights.dataQuality) /
-          weightSum,
-        1
-      );
-    }
-
-    return {
-      scenarioId: s.id,
-      strategyCode: s.strategyCode,
-      name: s.name,
-      isCircular: s.isCircular,
-      technicalStatus: s.overallTechnicalStatus,
-      excludedOrBlocked: isExcluded,
-      missingCriticalCriteria: missingCritical,
-      normalizedScore,
-      rank: null,
-      dimensionScores: {
-        technical: techScore,
-        economic: econScore,
-        environmental: envScore,
-        resourcePotential: resScore,
-        timeEffort: timeScore,
-        dataQuality: dataQualityScore,
-      },
-    };
-  });
-
-  const circularIncomplete = rows.filter((r) => r.isCircular && !r.excludedOrBlocked && r.missingCriticalCriteria.length > 0);
-  if (circularIncomplete.length > 0) {
-    blockingReasons.push(
-      `${circularIncomplete.length} zirkuläre Strategie(n) weisen unbekannte kritische Kriterien auf — endgültige Rangfolge gesperrt.`
-    );
-  }
-
-  const canProduceFinalRanking = circularIncomplete.length === 0 && rows.some((r) => r.normalizedScore !== null);
-
-  if (canProduceFinalRanking) {
-    const rankable = rows
-      .filter((r) => r.normalizedScore !== null)
-      .sort((a, b) => (b.normalizedScore ?? 0) - (a.normalizedScore ?? 0));
-    rankable.forEach((r, idx) => {
-      r.rank = idx + 1;
-    });
-  }
-
-  return {
-    canProduceFinalRanking,
-    blockingReasons,
-    rows,
-  };
+ scenarios: Scenario[], weights: McdaWeights
+): {canProduceFinalRanking:boolean;blockingReasons:string[];rows:McdaEvaluationRow[]} {
+ const keys=['technicalSuitability','economicViability','environmentalImpact','resourcePotential','timeEffort','dataQuality'] as const;
+ const weightSum=keys.reduce((sum,key)=>sum+weights[key],0);
+ const validWeights=keys.every(key=>Number.isFinite(weights[key])&&weights[key]>=0&&weights[key]<=100)&&Number.isFinite(weightSum)&&weightSum>0;
+ const blockingReasons:string[]=[];
+ if(!validWeights)blockingReasons.push('MCDA-Gewichte müssen endlich, nicht negativ und insgesamt größer als null sein.');
+ const accepted=['VERIFIED','SOURCE_DATA','USER_PROVIDED','CALCULATED'];
+ const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e15;
+ const excluded=(s:Scenario)=>s.overallTechnicalStatus==='EXCLUDED'||s.technicalConstraints.some(c=>c.status==='EXCLUDED');
+ const technicalReady=(s:Scenario)=>s.overallTechnicalStatus==='PASSED'&&s.technicalConstraints.every(c=>c.status==='PASSED');
+ const preliminary=scenarios.map(s=>{
+  const cost=calculateScenarioCosts(s);
+  const env=s.environmentalImpact;
+  const missing:string[]=[];
+  if(!technicalReady(s))missing.push('Technische Freigabe bzw. Auflagenprüfung fehlt');
+  if(cost.totalNetEur===null)missing.push('Vollständige Nettokosten fehlen');
+  if(!accepted.includes(env.status)||!finite(env.ghgEmissionsKgCo2e)||!env.systemBoundary?.trim()||!env.functionalEquivalenceNote?.trim()||!finite(env.serviceLifeYears)||env.serviceLifeYears<=0)missing.push('Vergleichbare Umweltbilanz, Systemgrenze oder Nutzungsdauer fehlt');
+  if(!accepted.includes(env.status)||!finite(env.preservedMaterialKg)||env.preservedMaterialKg<0)missing.push('Belastbare Materialerhaltungsdaten fehlen');
+  if(validWeights&&weights.timeEffort>0&&(!finite(s.documentedDurationDays)||s.documentedDurationDays<0||!s.durationSource?.trim()))missing.push('Dokumentierter Zeitaufwand fehlt');
+  return {s,cost,missing,excluded:excluded(s)};
+ });
+ const candidates=preliminary.filter(x=>!x.excluded);
+ const eligible=candidates.filter(x=>x.missing.length===0);
+ const comparable=eligible.length>0&&new Set(eligible.map(x=>JSON.stringify([x.s.projectId,x.s.componentId,x.s.environmentalImpact.systemBoundary?.trim().toUpperCase(),x.s.environmentalImpact.functionalEquivalenceNote.trim(),x.s.environmentalImpact.serviceLifeYears]))).size===1;
+ if(eligible.length&&!comparable)blockingReasons.push('Systemgrenzen, funktionale Bezugsgröße, Nutzungsdauer oder Bauteil unterscheiden sich.');
+ if(candidates.some(x=>x.missing.length))blockingReasons.push('Mindestens eine nicht ausgeschlossene Variante hat offene kritische Kriterien.');
+ if(new Set(scenarios.map(s=>s.id)).size!==scenarios.length)blockingReasons.push('Doppelte Varianten-ID.');
+ if(eligible.length<2)blockingReasons.push('Mindestens zwei vergleichbare freigegebene Varianten erforderlich.');
+ const normalize=(value:number,values:number[],lowerBetter:boolean)=>{
+  if(!values.length)return null;
+  const min=Math.min(...values),max=Math.max(...values);
+  return min===max?100:roundTo((lowerBetter?(max-value)/(max-min):(value-min)/(max-min))*100,1);
+ };
+ const rows:McdaEvaluationRow[]=preliminary.map(x=>{
+  const {s,cost,missing}=x;
+  const usable=!x.excluded&&missing.length===0&&comparable;
+  const technical=technicalReady(s)?100:null;
+  const economic=usable?normalize(cost.totalNetEur!,eligible.map(y=>y.cost.totalNetEur!),true):null;
+  const environmental=usable?normalize(s.environmentalImpact.ghgEmissionsKgCo2e!,eligible.map(y=>y.s.environmentalImpact.ghgEmissionsKgCo2e!),true):null;
+  const resourcePotential=usable?normalize(s.environmentalImpact.preservedMaterialKg!,eligible.map(y=>y.s.environmentalImpact.preservedMaterialKg!),false):null;
+  const timeEffort=usable&&validWeights&&weights.timeEffort>0?normalize(s.documentedDurationDays!,eligible.map(y=>y.s.documentedDurationDays!),true):null;
+  const dataQuality=usable?roundTo((cost.completenessPct+(s.environmentalImpact.status==='VERIFIED'?100:70)+(s.technicalConstraints.length?100:70))/3,1):null;
+  const scores=[technical,economic,environmental,resourcePotential,timeEffort,dataQuality];
+  const normalizedScore=usable&&validWeights&&scores.every((v,i)=>weights[keys[i]]===0||v!==null)?roundTo(scores.reduce<number>((sum,v,i)=>sum+(v??0)*weights[keys[i]],0)/weightSum,1):null;
+  return {scenarioId:s.id,strategyCode:s.strategyCode,name:s.name,isCircular:s.isCircular,technicalStatus:s.overallTechnicalStatus,excludedOrBlocked:x.excluded||!technicalReady(s),missingCriticalCriteria:missing,normalizedScore,rank:null,dimensionScores:{technical,economic,environmental,resourcePotential,timeEffort,dataQuality}};
+ });
+ const canProduceFinalRanking=blockingReasons.length===0&&rows.filter(r=>r.normalizedScore!==null).length>=2;
+ if(canProduceFinalRanking){
+  const ranked=rows.filter(r=>r.normalizedScore!==null).sort((a,b)=>b.normalizedScore!-a.normalizedScore!);
+  ranked.forEach((row,i)=>{row.rank=i>0&&row.normalizedScore===ranked[i-1].normalizedScore?ranked[i-1].rank:i+1;});
+ }
+ return {canProduceFinalRanking,blockingReasons,rows};
 }
 
 export interface DataQualityMetrics {
