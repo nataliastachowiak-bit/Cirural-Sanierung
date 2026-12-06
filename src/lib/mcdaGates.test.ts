@@ -1,0 +1,20 @@
+import {describe,it,expect} from 'vitest';
+import {createDemoSeed} from '../data/demoSeed';
+import {evaluateMcdaScenarios} from '../engine/calculations';
+import type {Scenario,McdaWeights} from '../types/resourceloop';
+const seed=createDemoSeed().projects[0].scenarios[0];
+const a:Scenario={...seed,id:'a',overallTechnicalStatus:'PASSED',technicalConstraints:[],documentedDurationDays:10,durationSource:'synthetic schedule',costItems:[{id:'p',category:'MATERIAL',label:'Synthetic',quantity:1,unit:'Stk',unitPriceNetEur:100,status:'SOURCE_DATA'}],environmentalImpact:{...seed.environmentalImpact,status:'SOURCE_DATA',ghgEmissionsKgCo2e:50,preservedMaterialKg:20,systemBoundary:'A1-A3',functionalEquivalenceNote:'same synthetic scope',serviceLifeYears:30}};
+const b:Scenario={...a,id:'b',costItems:[{...a.costItems[0],unitPriceNetEur:200}]};
+const w:McdaWeights={technicalSuitability:10,economicViability:40,environmentalImpact:20,resourcePotential:10,timeEffort:10,dataQuality:10};
+describe('QA-07 MCDA gates',()=>{
+ it('ranks comparable complete variants',()=>{const r=evaluateMcdaScenarios([a,b],w);expect(r.canProduceFinalRanking).toBe(true);expect(r.rows[0].rank).toBe(1);});
+ it('blocks pending expert review',()=>expect(evaluateMcdaScenarios([a,{...b,overallTechnicalStatus:'EXPERT_REVIEW_REQUIRED'}],w).canProduceFinalRanking).toBe(false));
+ it('excludes a conflicting constraint even when overall status passes',()=>{const c:Scenario={...a,id:'c',technicalConstraints:[{id:'t',domain:'CONDITION',title:'synthetic',status:'EXCLUDED',rationale:'synthetic'}],costItems:[{...a.costItems[0],unitPriceNetEur:1}]};const r=evaluateMcdaScenarios([a,b,c],w);expect(r.canProduceFinalRanking).toBe(true);expect(r.rows[2].rank).toBeNull();expect(r.rows[0].dimensionScores.economic).toBe(100);});
+ it('rejects invalid weights',()=>{for(const n of [-1,NaN,Infinity])expect(evaluateMcdaScenarios([a,b],{...w,timeEffort:n}).canProduceFinalRanking).toBe(false);});
+ it('blocks incompatible boundaries',()=>expect(evaluateMcdaScenarios([a,{...b,environmentalImpact:{...b.environmentalImpact,systemBoundary:'A1-C4'}}],w).canProduceFinalRanking).toBe(false));
+ it('requires documented duration when weighted',()=>expect(evaluateMcdaScenarios([a,{...b,durationSource:''}],w).canProduceFinalRanking).toBe(false));
+ it('allows omitted duration with zero time weight',()=>expect(evaluateMcdaScenarios([a,{...b,durationSource:''}],{...w,timeEffort:0}).canProduceFinalRanking).toBe(true));
+ it('blocks unconfirmed emissions',()=>expect(evaluateMcdaScenarios([a,{...b,environmentalImpact:{...b.environmentalImpact,status:'AI_HYPOTHESIS'}}],w).canProduceFinalRanking).toBe(false));
+ it('assigns equal ranks to equal scores',()=>expect(evaluateMcdaScenarios([a,{...a,id:'b'}],w).rows.map(r=>r.rank)).toEqual([1,1]));
+ it('requires two distinct variants',()=>{expect(evaluateMcdaScenarios([a],w).canProduceFinalRanking).toBe(false);expect(evaluateMcdaScenarios([a,a],w).canProduceFinalRanking).toBe(false);});
+});
