@@ -1,3 +1,4 @@
+import { calculateDocumentedPrice, type PriceEvidence } from '../lib/regionalPrice';
 import { analyzeInvestment, type InvestmentInputs } from '../lib/investmentAnalysis';
 import { pollutantCostCandidates, addPollutantCost } from '../lib/pollutantCosts';
 import { addComponentCheckCost } from '../lib/scannerChecks';
@@ -522,6 +523,7 @@ export const DecisionCompassView: React.FC = () => {
                       })}
                     </section>
                     <InvestmentPanel key={activeScenario.id} scenario={activeScenario} onSave={input=>upsertScenario(activeProject.id,{...activeScenario,investmentInputs:input},'Wirtschaftlichkeitsannahmen aktualisiert')} />
+                    <PriceEvidencePanel key={activeScenario.id} scenario={activeScenario} onSave={(id,evidence,value)=>updateCostItemField(id,{priceEvidence:evidence,unitPriceNetEur:value,status:evidence.kind==='INDEX_ADJUSTED'?'CALCULATED':'USER_PROVIDED',sourceNote:evidence.sourceRef+' · '+evidence.region+' · '+evidence.priceDate+' · '+evidence.kind})}/>
                     {/* Editable Cost Items Table */}
                     <div className="overflow-x-auto border border-[#101714]/10 rounded">
                       <table className="w-full text-left">
@@ -873,4 +875,15 @@ function InvestmentPanel({scenario,onSave}:{scenario:Scenario;onSave:(input:Inve
  <div className="grid md:grid-cols-3 gap-2">{([['Reserve (EUR)',result.reserve],['Budget inkl. Reserve (EUR)',result.budget],['Energieeinsparung (kWh/Jahr)',result.energySavingsKwh],['Energiekosteneinsparung (EUR/Jahr)',result.annualSavingsEur],['Mehrinvestition (EUR)',result.incrementalInvestmentEur],['Einfache Amortisation (Jahre)',result.simpleEnergyPaybackYears]] as const).map(([label,value])=><div key={label} className="border rounded bg-white p-3"><div>{label}</div><strong>{format(value)}</strong></div>)}</div>
  <button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2" disabled={!draft.sourceRef.trim()} onClick={()=>onSave(draft)}>Annahmen speichern</button>
  </section>;
+}
+
+function PriceEvidencePanel({scenario,onSave}:{scenario:Scenario;onSave:(id:string,evidence:PriceEvidence,value:number)=>void}){
+ const [id,setId]=useState('');
+ const item=scenario.costItems.find(i=>i.id===id);
+ return <section className="p-4 border rounded bg-[#F7F5EF] space-y-3"><h3 className="font-semibold">Regional Cost Intelligence – Preisquellenregister</h3><p>Manuelle Preisnachweise. Indexfortschreibung nur für vergleichbare Leistungen und dieselbe Indexreihe; keine automatische regionale Preisschätzung.</p><select className="border rounded p-2 w-full" value={id} onChange={e=>setId(e.target.value)}><option value="">Kostenposition wählen</option>{scenario.costItems.map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select>{item&&<PriceEvidenceForm key={item.id} item={item} onSave={(e,v)=>onSave(item.id,e,v)}/>}</section>;
+}
+function PriceEvidenceForm({item,onSave}:{item:CostItem;onSave:(e:PriceEvidence,v:number)=>void}){
+ const [draft,setDraft]=useState<PriceEvidence>(item.priceEvidence??{kind:'QUOTE',region:'',sourceRef:'',priceDate:'',unit:item.unit,basePrice:NaN,baseIndex:null,targetIndex:null,indexSeriesRef:''});
+ const value=calculateDocumentedPrice(draft);
+ return <div className="space-y-2"><select className="border rounded p-2" value={draft.kind} onChange={e=>setDraft({...draft,kind:e.target.value as PriceEvidence['kind']})}><option value="QUOTE">Angebot</option><option value="REFERENCE">Referenzpreis</option><option value="INDEX_ADJUSTED">Indexfortschreibung</option></select><div className="grid md:grid-cols-2 gap-2">{([['region','Region'],['sourceRef','Quelle / Angebotsnummer'],['priceDate','Preisstand (YYYY-MM-DD)'],['indexSeriesRef','Indexreihe und beide Berichtszeiträume']] as const).filter(([k])=>k!=='indexSeriesRef'||draft.kind==='INDEX_ADJUSTED').map(([k,label])=><label key={k}>{label}<input className="border rounded p-2 w-full" value={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.value})}/></label>)}{([['basePrice','Basispreis netto'],['baseIndex','Basisindex'],['targetIndex','Zielindex']] as const).filter(([k])=>k==='basePrice'||draft.kind==='INDEX_ADJUSTED').map(([k,label])=><label key={k}>{label}<input type="number" step="any" min="0" className="border rounded p-2 w-full" value={draft[k]===null||!Number.isFinite(draft[k])?'':draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.value===''?(k==='basePrice'?NaN:null):Number(e.target.value)})}/></label>)}</div><p>Einheit: {item.unit} · Ergebnis: {value===null?'UNKNOWN':value.toLocaleString('de-DE')+' EUR netto'}</p><button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2 disabled:opacity-50" disabled={value===null||draft.unit!==item.unit} onClick={()=>{if(value!==null&&draft.unit===item.unit)onSave(draft,value)}}>Preisnachweis übernehmen</button></div>;
 }
