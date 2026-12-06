@@ -574,7 +574,7 @@ export interface ReportArtifact {
   componentId: string;
   createdAt: string;
   createdBy: string;
-  format: 'PDF' | 'CSV' | 'JSON';
+  format: 'PDF' | 'CSV' | 'JSON' | 'XLSX';
   title: string;
 }
 
