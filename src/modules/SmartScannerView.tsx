@@ -158,18 +158,18 @@ export const SmartScannerView: React.FC = () => {
     setCompConfirmedMsg(null);
 
     try {
-      const primary = photos[0];
+      if (photos.length > 5 || photos.reduce((sum,p)=>sum+Math.ceil((p.dataUrl.split(',')[1]?.length ?? 0)*3/4),0)>10*1024*1024) {
+        setScanError('Maximal fünf Dateien und insgesamt 10 MB zulässig.'); return;
+      }
+      if (photos.some(p=>!['image/jpeg','image/png','image/webp','application/pdf'].includes(p.mimeType))) {
+        setScanError('Nur JPEG, PNG, WebP und PDF sind zulässig.'); return;
+      }
       const res = await fetch('/api/ai/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           language,
-          imageBase64: primary.dataUrl,
-          mimeType: primary.mimeType.includes('png')
-            ? 'image/png'
-            : primary.mimeType.includes('pdf')
-            ? 'application/pdf'
-            : 'image/jpeg',
+          images: photos.map(p=>({imageBase64:p.dataUrl,mimeType:p.mimeType})),
           userHint: [userHint, qrCodeText ? `QR/Barcode: ${qrCodeText}` : ''].filter(Boolean).join(' | '),
           scaleCalibrated,
         }),
@@ -195,7 +195,7 @@ export const SmartScannerView: React.FC = () => {
           action: 'SMART_SCAN_EXECUTED',
           actor: state.currentUser.name,
           role: state.currentUser.role,
-          details: `Multimodaler Scan durchgeführt (${primary.name}). Ergebnis als AI_HYPOTHESIS markiert.`,
+          details: `Multimodaler Scan durchgeführt (${photos.length} Dateien: ${photos.map(p=>p.name).join(', ')}). Ergebnis als AI_HYPOTHESIS markiert.`,
         });
       }
     } catch (err) {
@@ -424,7 +424,7 @@ export const SmartScannerView: React.FC = () => {
           uploadedAt: new Date().toISOString(),
           extractedSummary: data.summary,
           extractedItems: data.extractedItems,
-          status: 'SOURCE_DATA',
+          status: 'AI_HYPOTHESIS',
         });
       }
     } catch (err) {
