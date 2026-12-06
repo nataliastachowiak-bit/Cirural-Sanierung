@@ -1,3 +1,4 @@
+import {applyWorkbookLayout} from './workbookLayout';
 import * as XLSX from 'xlsx';
 import type {Project,Building} from '../types/resourceloop';
 import {buildingLabels,emptyBasis,evaluateBuildingDecision} from './buildingDecision';
@@ -41,6 +42,6 @@ export function appendBuildingSheets(wb:XLSX.WorkBook,project:Project,building:B
  'MCDA Bauteile':[['Bauteil','Variante','Score','Rang','Sperrgründe'],...r.mcda.flatMap(m=>m.result.rows.map(x=>[m.component,x.name,m.result.canProduceFinalRanking?v(x.normalizedScore):'GESPERRT',v(x.rank),[...m.result.blockingReasons,...x.missingCriticalCriteria].join('; ')]))],
  'Entscheidungshistorie':[['Bauteil','Version','Datum','Entscheidung','Begründung','Status'],...r.history.map(({component,d})=>[component,d.version,d.decisionDate,d.humanDecisionStrategy,d.humanDecisionRationale,d.approval.decisionStatus])]
  };
- for(const [name,rows] of Object.entries(sheets)){const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map(h=>({wch:Math.min(45,Math.max(18,String(h).length+4))}));XLSX.utils.book_append_sheet(wb,ws,name);}
+ for(const [name,rows] of Object.entries(sheets)){const ws=XLSX.utils.aoa_to_sheet(rows);applyWorkbookLayout(ws,rows);XLSX.utils.book_append_sheet(wb,ws,name);}
  return wb;
 }
