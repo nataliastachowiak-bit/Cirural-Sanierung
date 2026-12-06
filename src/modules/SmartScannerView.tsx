@@ -1,3 +1,4 @@
+import { scannerChecks } from '../lib/scannerChecks';
 import React, { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
@@ -209,7 +210,7 @@ export const SmartScannerView: React.FC = () => {
     const lengthM = Number(compLength);
     const heightM = Number(compHeight);
     const openingAreaM2 = Number(compOpening);
-    if (!Number.isFinite(lengthM) || lengthM <= 0 || !Number.isFinite(heightM) || heightM <= 0 || openingAreaM2 < 0) {
+    if (!Number.isFinite(lengthM) || lengthM <= 0 || !Number.isFinite(heightM) || heightM <= 0 || !Number.isFinite(openingAreaM2) || openingAreaM2 < 0 || openingAreaM2 > lengthM * heightM) {
       setScanError('Bitte gültige positive Abmessungen (Länge, Höhe) und Öffnungsfläche >= 0 eingeben.');
       return;
     }
@@ -226,7 +227,7 @@ export const SmartScannerView: React.FC = () => {
       name: compName || 'Manuell bestätigtes Bauteil',
       manufacturer: compManufacturer || 'Unbekannt',
       productDesignation: scanResult?.nameplateInfo || 'Bestandserfassung',
-      installationYear: activeBuilding.profile.constructionYear,
+      installationYear: null,
       dimensions: {
         lengthM,
         heightM,
@@ -242,7 +243,7 @@ export const SmartScannerView: React.FC = () => {
       remainingServiceLifeYears: null,
       technicalProofs: [],
       openInspectionRequirements:
-        scanResult?.requiredFollowUpQuestions ?? ['Materialschichten und Rohdichte im Product Twin ergänzen'],
+        scanResult ? scannerChecks(scanResult) : ['Materialschichten und Rohdichte im Product Twin ergänzen'],
       photos: photos.map((p, idx) => ({
         id: `ph-${Date.now()}-${idx}`,
         url: p.dataUrl,
@@ -264,7 +265,7 @@ export const SmartScannerView: React.FC = () => {
               unobservableProperties: scanResult.unobservableProperties,
               requiredFollowUpQuestions: scanResult.requiredFollowUpQuestions,
               recommendedAdditionalPhotos: scanResult.recommendedAdditionalPhotos,
-              status: 'USER_CONFIRMED',
+              status: 'UNCONFIRMED_AI',
               createdAt: new Date().toISOString(),
             },
           ]
