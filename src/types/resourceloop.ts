@@ -483,6 +483,7 @@ export interface Scenario {
   vatRatePct: number;
   discountRatePct: number;
   analysisHorizonYears: number;
+  investmentInputs?: { reservePct:number|null; baselineEnergyKwh:number|null; scenarioEnergyKwh:number|null; energyPriceEurKwh:number|null; baselineScenarioCostEur:number|null; sourceRef:string };
   annualMaintenanceEur: number | null;
   documentedResidualValueEur: number | null;
   costItems: CostItem[];
