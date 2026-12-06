@@ -1,4 +1,6 @@
-import React, { useMemo } from 'react';
+import { aggregateBuildingScenario } from '../lib/buildingScenarios';
+import type { Project } from '../types/resourceloop';
+import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Copy } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -6,7 +8,7 @@ import { calculateScenarioCosts } from '../engine/calculations';
 import { TechnicalStatusLabel } from '../components/ui/TrustBadge';
 
 export const ScenarioComparisonView: React.FC = () => {
-  const { activeProject, activeComponent, duplicateScenario } = useWorkspace();
+  const { activeProject, activeComponent, activeBuilding, duplicateScenario } = useWorkspace();
 
   const scenarios = useMemo(() => {
     if (!activeProject || !activeComponent) return [];
@@ -20,8 +22,8 @@ export const ScenarioComparisonView: React.FC = () => {
         shortName: s.strategyCode === 'CONVENTIONAL_REPLACEMENT' ? 'Ersatz (Ref.)' : s.strategyCode.split('_')[0],
         netCostKnownOrTotal: c.totalNetEur,
         knownPartialEur: c.totalNetEur === null ? c.knownNetSumEur : 0,
-        preservedKg: s.environmentalImpact.preservedMaterialKg ?? 0,
-        wasteKg: s.environmentalImpact.expectedWasteKg ?? 0,
+        preservedKg: s.environmentalImpact.preservedMaterialKg,
+        wasteKg: s.environmentalImpact.expectedWasteKg,
         co2eKg: s.environmentalImpact.ghgEmissionsKgCo2e,
       };
     });
@@ -44,6 +46,7 @@ export const ScenarioComparisonView: React.FC = () => {
         </p>
       </div>
 
+      {activeBuilding && <BuildingScenarioPanel key={activeProject.id+':'+activeBuilding.id} project={activeProject} buildingId={activeBuilding.id}/>}
       {scenarios.length === 0 ? (
         <div className="bg-white border border-[#101714]/10 rounded-md p-8 text-center text-xs text-[#6E8276]">
           Noch keine Szenarien für dieses Bauteil angelegt. Bitte im Circular Decision Compass initialisieren.
@@ -239,3 +242,15 @@ export const ScenarioComparisonView: React.FC = () => {
     </div>
   );
 };
+
+function BuildingScenarioPanel({project,buildingId}:{project:Project;buildingId:string}){
+ const labels=['Bestand erhalten','Komplettsanierung','Teilrückbau','Neubau'];
+ const [plans,setPlans]=useState<Record<string,Record<string,string>>>({});
+ const [reviewed,setReviewed]=useState<Record<string,boolean>>({});
+ const [scope,setScope]=useState<Record<string,boolean>>({});
+ const components=project.components.filter(c=>c.buildingId===buildingId);
+ return <section className="bg-white border rounded-md p-5 space-y-4"><h2 className="font-semibold">Gebäudevarianten – Kosten des erfassten Umfangs</h2><p className="text-xs">Manuelle Zusammenstellung je Bauteil. Variantenbezeichnungen sind keine automatisch geprüften Sanierungskonzepte. Neubau erfordert zusätzliche, vollständige Leistungsabgrenzung. Entwürfe werden hier nur temporär gehalten.</p><div className="grid lg:grid-cols-2 gap-3">{labels.map(label=>{
+ const plan=plans[label]??{};const result=aggregateBuildingScenario(project,buildingId,plan,!!reviewed[label],!!scope[label]);
+ return <article key={label} className="border rounded p-3 space-y-2 text-xs"><h3 className="font-semibold text-sm text-[#063D2F]">{label}</h3>{components.map(c=><label key={c.id} className="block">{c.name}<select className="border rounded w-full p-2" value={plan[c.id]??''} onChange={e=>{setPlans({...plans,[label]:{...plan,[c.id]:e.target.value}});setReviewed({...reviewed,[label]:false});setScope({...scope,[label]:false});}}><option value="">Nicht zugeordnet</option>{project.scenarios.filter(s=>s.componentId===c.id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>)}<label className="block"><input type="checkbox" checked={!!reviewed[label]} onChange={e=>setReviewed({...reviewed,[label]:e.target.checked})}/> Gemeinschaftskosten und Überschneidungen geprüft</label><label className="block"><input type="checkbox" checked={!!scope[label]} onChange={e=>setScope({...scope,[label]:e.target.checked})}/> Erfasster Leistungsumfang vollständig geprüft</label><div>Zuordnung: {result.selectedCount}/{result.componentCount}</div><div>Bekannte Teilsumme: {result.knownPartialEur?.toLocaleString('de-DE')??'UNKNOWN'} EUR</div><strong>Netto im erfassten Umfang: {result.totalNetEur?.toLocaleString('de-DE')??'UNKNOWN'} EUR</strong><ul className="text-[#9A5B13]">{result.issues.map((x,i)=><li key={i}>{x}</li>)}</ul><p>Keine Gebäude-MCDA oder Freigabe aus dieser Kalkulation.</p></article>;
+ })}</div></section>;
+}
