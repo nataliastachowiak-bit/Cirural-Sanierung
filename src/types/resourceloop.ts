@@ -177,8 +177,17 @@ export interface BuildingZone {
   componentGroup: string; // Bauteilgruppe
 }
 
+export interface BuildingComparisonBasis {
+ residualNetEur: number | null;
+ residualSource: string;
+ durationDays: number | null;
+ durationSource: string;
+ functionalScope: string;
+ priceBasis: string;
+ environmentalCoverageSource: string;
+}
 export interface Building {
-  scenarioPlans?: Record<string, {selection:Record<string,string>; savedAt:string}>;
+  scenarioPlans?: Record<string, {selection:Record<string,string>; savedAt:string; basis?:BuildingComparisonBasis}>;
   id: string;
   projectId: string;
   name: string;
