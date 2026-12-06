@@ -32,5 +32,17 @@ export function aggregateBuildingScenario(project:Project,buildingId:string,sele
  const known=Number.isFinite(sum)&&sum<=1e9?Math.round(sum*100)/100:null;
  const allSelected=components.length>0&&selected.length===components.length;
  const net=allSelected&&costIssues.length===0?known:null;
- return {componentCount:components.length,selectedCount:selected.length,knownPartialEur:known,totalNetEur:net,issues:[...issues,...costIssues],technicalReady:allSelected&&issues.length===0,decisionReady:net!==null&&issues.length===0};
+ const accepted=['VERIFIED','SOURCE_DATA','USER_PROVIDED','CALCULATED'];
+ const env=selected.map(s=>s.environmentalImpact);
+ const valid=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e15;
+ const commonBoundary=env.length>0&&env.every(e=>Boolean(e.systemBoundary?.trim())&&valid(e.serviceLifeYears)&&e.serviceLifeYears>0)&&new Set(env.map(e=>JSON.stringify([e.systemBoundary?.trim().toUpperCase(),e.serviceLifeYears]))).size===1;
+ const totalIndicator=(key:'preservedMaterialKg'|'expectedWasteKg'|'ghgEmissionsKgCo2e')=>{
+  if(!allSelected||!scopeConfirmed||!sharedCostsReviewed||!env.every(e=>accepted.includes(e.status)&&valid(e[key])&&(key==='ghgEmissionsKgCo2e'||e[key]!>=0)))return null;
+  if(key==='ghgEmissionsKgCo2e'&&(!commonBoundary||!env.every(e=>Boolean(e.functionalEquivalenceNote?.trim()))))return null;
+  const sum=env.reduce((n,e)=>n+e[key]!,0);
+  return valid(sum)?Math.round(sum*100)/100:null;
+ };
+ const preservedKg=totalIndicator('preservedMaterialKg'),wasteKg=totalIndicator('expectedWasteKg'),ghgKg=totalIndicator('ghgEmissionsKgCo2e');
+ const environmentalIssues=[...(preservedKg===null?['Materialerhalt nicht vollständig belegt']:[]),...(wasteKg===null?['Abfallmenge nicht vollständig belegt']:[]),...(ghgKg===null?['CO₂-Bilanz oder gemeinsame Systemgrenze/Nutzungsdauer fehlt']:[])];
+ return {preservedKg,wasteKg,ghgKg,environmentalIssues,componentCount:components.length,selectedCount:selected.length,knownPartialEur:known,totalNetEur:net,issues:[...issues,...costIssues],technicalReady:allSelected&&issues.length===0,decisionReady:net!==null&&issues.length===0};
 }
