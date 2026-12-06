@@ -1,3 +1,4 @@
+import { csvRows, componentDecisions } from '../lib/reportSafety';
 import * as XLSX from 'xlsx';
 import { createCostWorkbook } from '../lib/costWorkbook';
 import React, { useMemo } from 'react';
@@ -36,7 +37,9 @@ export const ReportsView: React.FC = () => {
     );
   }
 
-  const latestDecision = activeProject.decisions[0];
+  const decisionHistory = componentDecisions(activeProject,activeComponent?.id);
+  const latestDecision = decisionHistory[0];
+  const scopedReports = state.reports.filter(r=>r.projectId===activeProject.id&&r.componentId===(activeComponent?.id??'')).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
 
   const exportXlsx=()=>{
     if(!activeComponent)return;
@@ -62,22 +65,22 @@ export const ReportsView: React.FC = () => {
         s.strategyCode,
         s.isCircular ? 'JA' : 'REFERENZ',
         s.overallTechnicalStatus,
-        c.totalNetEur !== null ? c.totalNetEur.toFixed(2) : 'UNKNOWN',
-        String(c.completenessPct),
+        c.totalNetEur ?? 'UNKNOWN',
+        c.completenessPct,
         s.environmentalImpact.preservedMaterialKg ?? 'UNKNOWN',
         s.environmentalImpact.expectedWasteKg ?? 'UNKNOWN',
         s.environmentalImpact.ghgEmissionsKgCo2e ?? 'UNKNOWN',
-        `"${s.requiredTests.join('; ').replace(/"/g, '""')}"`,
-      ].join(',');
+        s.requiredTests.join('; '),
+      ];
     });
-    const csvContent = [header.join(','), ...rows].join('\n');
+    const csvContent = csvRows([header,...rows]);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `ResourceLoop_Report_${activeProject.id}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
 
     addReportArtifact({
       id: `rep-${Date.now()}`,
@@ -97,12 +100,9 @@ export const ReportsView: React.FC = () => {
       doc.setFont('helvetica', bold ? 'bold' : 'normal');
       doc.setFontSize(size);
       const lines = doc.splitTextToSize(text, 175);
-      if (y + lines.length * 5 > 280) {
-        doc.addPage();
-        y = 18;
-      }
-      doc.text(lines, 16, y);
-      y += lines.length * (size * 0.45) + 2;
+      const step=Math.max(4,size*0.45);
+      for(const line of lines){if(y+step>280){doc.addPage();y=18;}doc.text(line,16,y);y+=step;}
+      y+=2;
     };
 
     addLine('ResourceLoop AI — Sanierungsentscheidungsbericht', 15, true);
@@ -125,8 +125,8 @@ export const ReportsView: React.FC = () => {
     y += 2;
 
     addLine(`5. Klimarisiken`, 12, true);
-    activeBuilding.climateRisks.forEach((r) => {
-      addLine(`- ${r.label}: Klasse=${r.hazardClass} (${r.availabilityStatus}, Quelle: ${r.sourceName})`);
+    [...activeBuilding.climateRisks,...activeBuilding.environmentalRisks].forEach((r) => {
+      addLine(`- ${r.label}: Klasse=${r.hazardClass} (${r.availabilityStatus}, Quelle: ${r.sourceName}); Prüfung: ${r.recommendedExpertCheck}`);
     });
     y += 2;
 
@@ -144,6 +144,7 @@ export const ReportsView: React.FC = () => {
     }
     y += 2;
 
+    for(const e of activeComponent?.materialEvidence??[]){addLine(`Nachweis ${e.kind}: ${e.parameter} = ${e.result} ${e.unit}; Quelle ${e.sourceRef}; Probe ${e.sampleRef}; Stand ${e.recordedAt}; Status ${e.status}`);}
     addLine(`8.–11. Technische, Wirtschaftliche & Umweltbewertung (5R-Vergleich)`, 12, true);
     scenarios.forEach((s) => {
       const c = calculateScenarioCosts(s);
@@ -163,6 +164,8 @@ export const ReportsView: React.FC = () => {
     );
     y += 2;
 
+    for(const req of activeComponent?.openInspectionRequirements??[])addLine('Offene Bauteilprüfung: '+req);
+    for(const scenario of scenarios)for(const req of scenario.requiredTests)addLine(scenario.name+': '+req);
     addLine(`15.–18. Empfehlung, Menschliche Entscheidung & Änderungshistorie`, 12, true);
     if (latestDecision) {
       addLine(`Menschliche Entscheidung (v${latestDecision.version}): ${latestDecision.humanDecisionStrategy}`);
@@ -172,6 +175,7 @@ export const ReportsView: React.FC = () => {
       addLine('Noch kein Entscheidungssnapshot gespeichert.');
     }
 
+    for(const d of decisionHistory)addLine(`Historie v${d.version} | ${d.decisionDate} | ${d.humanDecisionStrategy} | ${d.approval.decisionStatus}`);
     doc.save(`ResourceLoop_Bericht_${activeProject.id}.pdf`);
     addReportArtifact({
       id: `rep-${Date.now()}`,
@@ -190,7 +194,7 @@ export const ReportsView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-semibold text-[#101714]">09 · Sanierungsentscheidungsbericht</h1>
           <p className="text-sm text-[#6E8276] mt-1">
-            Vollständige 18-Kapitel-Dokumentation als PDF- oder CSV-Export. Entscheidungsunterstützung — kein zertifiziertes technisches Gutachten.
+            Strukturierte Entscheidungsdokumentation als PDF, CSV oder Excel. Entscheidungsunterstützung — kein zertifiziertes technisches Gutachten.
           </p>
         </div>
 
@@ -255,7 +259,7 @@ export const ReportsView: React.FC = () => {
         <section className="space-y-2 border-t border-[#101714]/10 pt-4">
           <h3 className="font-semibold text-sm text-[#101714]">5. Klimarisiken & Umweltkontext</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {activeBuilding.climateRisks.map((r) => (
+            {[...activeBuilding.climateRisks,...activeBuilding.environmentalRisks].map((r) => (
               <div key={r.id} className="p-3 rounded bg-[#F7F5EF] border border-[#101714]/10">
                 <div className="font-semibold">{r.label}</div>
                 <div className="font-mono text-[11px]">Klasse: {r.hazardClass}</div>
@@ -366,10 +370,10 @@ export const ReportsView: React.FC = () => {
           </section>
         </div>
 
-        {state.reports.length > 0 && (
+        {scopedReports.length > 0 && (
           <div className="border-t border-[#101714]/10 pt-4 text-[11px] text-[#6E8276] flex items-center gap-2">
             <FileText className="w-3.5 h-3.5" />
-            <span>Zuletzt exportiert: {state.reports[0].title} ({new Date(state.reports[0].createdAt).toLocaleString('de-DE')})</span>
+            <span>Zuletzt exportiert: {scopedReports[0].title} ({new Date(scopedReports[0].createdAt).toLocaleString('de-DE')})</span>
           </div>
         )}
       </article>
