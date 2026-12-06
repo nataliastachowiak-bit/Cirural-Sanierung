@@ -1,3 +1,4 @@
+import { screenPollutants } from '../lib/pollutantRegister';
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Search } from 'lucide-react';
@@ -97,6 +98,13 @@ export const MaterialIntelligenceView: React.FC = () => {
         </div>
       </section>
 
+      {activeComponent && <section className="bg-white border border-[#101714]/10 rounded-md p-6 space-y-3">
+        <h2 className="text-base font-semibold">Schadstoff-Prüfregister</h2>
+        <p className="text-xs">Einbaujahr: {activeComponent.installationYear ?? 'UNKNOWN'} · Hinweise sind keine Befunde. Fehlende Hinweise bedeuten keine Schadstofffreiheit. Abfallschlüssel und Laborergebnisse sind separat nachzuweisen.</p>
+        <div className="grid md:grid-cols-2 gap-3">{screenPollutants(activeComponent).map(p=><article key={p.id} className="border rounded p-3 text-xs space-y-1">
+          <strong>{p.name}</strong><div>{p.context}</div><div>{p.matched?'Materialhinweis vorhanden – prüfen':'Kein Texthinweis – nicht ausgeschlossen'}</div><TrustStatusLabel status="UNKNOWN"/><div>{p.check}</div>
+        </article>)}</div>
+      </section>}
       {/* Material Library */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
