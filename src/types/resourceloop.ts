@@ -355,6 +355,17 @@ export interface CalculationTrace {
   warnings: string[];
 }
 
+export interface MaterialEvidence {
+ id: string;
+ kind: 'LAB' | 'CHEMICAL' | 'PHYSICAL' | 'WASTE';
+ parameter: string;
+ result: string;
+ unit: string;
+ sourceRef: string;
+ sampleRef: string;
+ recordedAt: string;
+ status: 'USER_PROVIDED';
+}
 export interface Component {
   id: string;
   projectId: string;
@@ -378,6 +389,7 @@ export interface Component {
     manualOverrideGrossAreaM2?: number;
   };
   layers: MaterialLayer[];
+  materialEvidence?: MaterialEvidence[];
   conditionRating: 'GOOD' | 'FAIR' | 'WORN' | 'DAMAGED' | 'UNKNOWN';
   conditionNote: string;
   connectionType: string;
