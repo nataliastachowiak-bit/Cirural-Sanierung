@@ -357,7 +357,7 @@ export interface CalculationTrace {
 
 export interface MaterialEvidence {
  id: string;
- kind: 'LAB' | 'CHEMICAL' | 'PHYSICAL' | 'WASTE';
+ kind: 'LAB' | 'CHEMICAL' | 'PHYSICAL' | 'WASTE' | 'EPD';
  parameter: string;
  result: string;
  unit: string;
