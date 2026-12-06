@@ -34,3 +34,13 @@ jobs:
 
       - name: QA-04 scanner API validation
         run: node tests/qa04-scanner-smoke.mjs
+
+      - name: QA-08 generate actual DEMO export evidence
+        run: npx --no-install tsx tests/qa08-export-evidence.ts
+      - name: Upload QA-08 export evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa08-export-evidence
+          path: qa08-evidence/
+          if-no-files-found: error
+          retention-days: 30
