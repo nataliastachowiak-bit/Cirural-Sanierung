@@ -314,88 +314,65 @@ export interface ScenarioCostSummary {
   }>;
 }
 
+// Conservative demonstrator limit: 1 billion EUR per calculation, keeping cents within safe integer range.
+const MAX_COST_EUR = 1_000_000_000;
+function validMoney(value:unknown):value is number {
+  return typeof value==='number' && Number.isFinite(value) && value>=0 && value<=MAX_COST_EUR;
+}
+function boundedMoney(value:number):number|null {
+  return Number.isFinite(value) && Math.abs(value)<=MAX_COST_EUR ? roundTo(value,2) : null;
+}
 export function calculateScenarioCosts(scenario: Scenario): ScenarioCostSummary {
   let knownNetSum = 0;
   let missingCount = 0;
   const missingLabels: string[] = [];
   let lowSum = 0;
   let highSum = 0;
-
+  let sensitivityValid = true;
+  const acceptedStatuses = ['VERIFIED','SOURCE_DATA','USER_PROVIDED','CALCULATED'];
   const itemBreakdown = scenario.costItems.map((item) => {
     const validQty = item.quantity !== null && Number.isFinite(item.quantity) && item.quantity >= 0;
-    const validPrice =
-      item.unitPriceNetEur !== null &&
-      Number.isFinite(item.unitPriceNetEur) &&
-      item.unitPriceNetEur >= 0 &&
-      item.status !== 'UNKNOWN';
-
-    if (!validQty || !validPrice) {
+    const validPrice = validMoney(item.unitPriceNetEur) && acceptedStatuses.includes(item.status)
+      && (item.unitPriceNetEur !== 0 || item.status === 'VERIFIED' || Boolean(item.sourceNote?.trim()));
+    const raw = validQty && validPrice ? (item.quantity as number)*(item.unitPriceNetEur as number) : NaN;
+    const line = boundedMoney(raw);
+    if (line === null || boundedMoney(knownNetSum + line) === null) {
       missingCount++;
       missingLabels.push(item.label);
-      return {
-        item,
-        lineNetEur: null,
-        formula: `${item.quantity ?? '?'} ${item.unit} × ${item.unitPriceNetEur ?? 'UNBEKANNT'} €`,
-      };
+      return { item, lineNetEur: null, formula: 'UNKNOWN / ungültiger Betrag oder Berechnungsgrenze überschritten' };
     }
-
-    const lineNet = roundTo((item.quantity as number) * (item.unitPriceNetEur as number), 2);
-    knownNetSum += lineNet;
-    const delta = (item.uncertaintyPct ?? 0) / 100;
-    lowSum += lineNet * (1 - delta);
-    highSum += lineNet * (1 + delta);
-
-    return {
-      item,
-      lineNetEur: lineNet,
-      formula: `${item.quantity} ${item.unit} × ${item.unitPriceNetEur?.toFixed(2)} € = ${lineNet.toFixed(2)} €`,
-    };
+    knownNetSum = roundTo(knownNetSum + line,2);
+    const uncertainty=item.uncertaintyPct;
+    if (typeof uncertainty !== 'number' || !Number.isFinite(uncertainty) || uncertainty<0 || uncertainty>100) {
+      sensitivityValid=false;
+    } else {
+      const delta=uncertainty/100;
+      lowSum+=line*(1-delta);
+      highSum+=line*(1+delta);
+    }
+    return {item,lineNetEur:line,formula:`${item.quantity} ${item.unit} × ${item.unitPriceNetEur?.toFixed(2)} € = ${line.toFixed(2)} €`};
   });
-
-  const totalCount = scenario.costItems.length;
-  const completenessPct = totalCount === 0 ? 0 : Math.round(((totalCount - missingCount) / totalCount) * 100);
-  const isComplete = totalCount > 0 && missingCount === 0;
-
-  const totalNetEur = isComplete ? roundTo(knownNetSum, 2) : null;
-  const vatAmountEur = totalNetEur !== null ? roundTo(totalNetEur * (scenario.vatRatePct / 100), 2) : null;
-  const totalGrossEur = totalNetEur !== null && vatAmountEur !== null ? roundTo(totalNetEur + vatAmountEur, 2) : null;
-
-  // Optional Lifecycle Cost: CapEx + PV(annualMaintenance) - PV(residualValue)
-  let lifecycleCostNetEur: number | null = null;
-  if (
-    totalNetEur !== null &&
-    scenario.annualMaintenanceEur !== null &&
-    scenario.analysisHorizonYears > 0
-  ) {
-    const r = scenario.discountRatePct / 100;
-    const n = scenario.analysisHorizonYears;
-    let pvMaint = 0;
-    for (let yr = 1; yr <= n; yr++) {
-      pvMaint += scenario.annualMaintenanceEur / Math.pow(1 + r, yr);
-    }
-    const pvResidual =
-      scenario.documentedResidualValueEur !== null
-        ? scenario.documentedResidualValueEur / Math.pow(1 + r, n)
-        : 0;
-    lifecycleCostNetEur = roundTo(totalNetEur + pvMaint - pvResidual, 2);
+  const totalCount=scenario.costItems.length;
+  const completenessPct=totalCount===0?0:Math.round((totalCount-missingCount)/totalCount*100);
+  const isComplete=totalCount>0&&missingCount===0;
+  const totalNetEur=isComplete?knownNetSum:null;
+  const vat=scenario.vatRatePct;
+  const vatAmountEur=totalNetEur!==null&&Number.isFinite(vat)&&vat>=0&&vat<=100?boundedMoney(totalNetEur*vat/100):null;
+  const totalGrossEur=totalNetEur!==null&&vatAmountEur!==null?boundedMoney(totalNetEur+vatAmountEur):null;
+  let lifecycleCostNetEur:number|null=null;
+  const n=scenario.analysisHorizonYears;
+  const rate=scenario.discountRatePct;
+  if(totalNetEur!==null && validMoney(scenario.annualMaintenanceEur) && validMoney(scenario.documentedResidualValueEur)
+    && Number.isInteger(n)&&n>=1&&n<=100 && Number.isFinite(rate)&&rate>=0&&rate<=100){
+    const r=rate/100;
+    let pvMaint=0;
+    for(let yr=1;yr<=n;yr++)pvMaint+=scenario.annualMaintenanceEur/Math.pow(1+r,yr);
+    const pvResidual=scenario.documentedResidualValueEur/Math.pow(1+r,n);
+    lifecycleCostNetEur=boundedMoney(totalNetEur+pvMaint-pvResidual);
   }
-
-  return {
-    totalNetEur,
-    totalGrossEur,
-    vatAmountEur,
-    knownNetSumEur: roundTo(knownNetSum, 2),
-    missingPositionsCount: missingCount,
-    missingPositionsLabels: missingLabels,
-    completenessPct,
-    isComplete,
-    lifecycleCostNetEur,
-    sensitivityRangeEur: {
-      lowNetEur: isComplete ? roundTo(lowSum, 2) : null,
-      highNetEur: isComplete ? roundTo(highSum, 2) : null,
-    },
-    itemBreakdown,
-  };
+  const low=isComplete&&sensitivityValid?boundedMoney(lowSum):null;
+  const high=isComplete&&sensitivityValid?boundedMoney(highSum):null;
+  return {totalNetEur,totalGrossEur,vatAmountEur,knownNetSumEur:knownNetSum,missingPositionsCount:missingCount,missingPositionsLabels:missingLabels,completenessPct,isComplete,lifecycleCostNetEur,sensitivityRangeEur:{lowNetEur:low!==null&&high!==null?low:null,highNetEur:low!==null&&high!==null?high:null},itemBreakdown};
 }
 
 export interface McdaEvaluationRow {
