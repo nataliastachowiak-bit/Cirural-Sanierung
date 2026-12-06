@@ -1,3 +1,4 @@
+import { evaluateSensitivity } from '../lib/mcdaSensitivity';
 import { calculateDocumentedPrice, type PriceEvidence } from '../lib/regionalPrice';
 import { analyzeInvestment, type InvestmentInputs } from '../lib/investmentAnalysis';
 import { pollutantCostCandidates, addPollutantCost } from '../lib/pollutantCosts';
@@ -732,6 +733,7 @@ export const DecisionCompassView: React.FC = () => {
                       </div>
                     </div>
 
+                    <SensitivityPanel scenarios={componentScenarios} weights={activeProject.mcdaWeights}/>
                     {!mcda.canProduceFinalRanking && (
                       <div className="p-3.5 rounded border border-[#B91C1C]/30 bg-[#FEF2F2] text-[#B91C1C] flex items-start gap-2">
                         <Lock className="w-4 h-4 shrink-0 mt-0.5" />
@@ -780,7 +782,7 @@ export const DecisionCompassView: React.FC = () => {
                               </td>
                               <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
                                 {row.excludedOrBlocked
-                                  ? 'AUSGESCHLOSSEN'
+                                  ? 'TECHNISCH GESPERRT / AUSGESCHLOSSEN'
                                   : row.rank !== null
                                   ? `#${row.rank} (${row.normalizedScore})`
                                   : 'Gesperrt (UNKNOWN)'}
@@ -914,4 +916,9 @@ function DurationPanel({scenario,onSave}:{scenario:Scenario;onSave:(days:number|
  const n=days.trim()===''?null:Number(days);
  const valid=n===null||(Number.isFinite(n)&&n>=0&&n<=36500&&Boolean(source.trim()));
  return <section className="p-4 border rounded bg-[#F7F5EF] space-y-3"><h3 className="font-semibold">Dokumentierter Zeitaufwand</h3><p>Vergleichbare Ausführungsdauer in Kalendertagen, gleicher Leistungsumfang und dokumentierte Quelle. Ohne Nachweis keine Zeitbewertung.</p><div className="grid md:grid-cols-2 gap-3"><label>Kalendertage<input className="border rounded p-2 w-full" type="number" min="0" max="36500" step="any" value={days} onChange={e=>setDays(e.target.value)}/></label><label>Quelle / Terminplan<input className="border rounded p-2 w-full" value={source} onChange={e=>setSource(e.target.value)}/></label></div><button type="button" className="bg-[#063D2F] text-white rounded px-3 py-2 disabled:opacity-50" disabled={!valid} onClick={()=>{if(valid)onSave(n,n===null?'':source.trim())}}>Zeitaufwand speichern</button></section>;
+}
+
+function SensitivityPanel({scenarios,weights}:{scenarios:Scenario[];weights:import('../types/resourceloop').McdaWeights}){
+ const result=evaluateSensitivity(scenarios,weights);
+ return <section className="p-4 border rounded bg-[#F7F5EF] space-y-3"><h3 className="font-semibold">MCDA – Sensitivität der Gewichtung</h3><p>Illustrative alternative Gewichtungsprofile, keine Änderung der Projektgewichte. Technische und datenbezogene Sperren bleiben wirksam.</p><div className="grid md:grid-cols-2 gap-3">{result.results.map(p=><article key={p.name} className="bg-white border rounded p-3 space-y-1"><strong>{p.name}</strong><div className="text-xs">Technik {p.weights.technicalSuitability} · Kosten {p.weights.economicViability} · Umwelt {p.weights.environmentalImpact} · Ressourcen {p.weights.resourcePotential} · Zeit {p.weights.timeEffort} · Daten {p.weights.dataQuality}</div>{p.available?<div>{p.winners.map(w=><div key={w.id}>Rang 1: {w.name} ({w.score})</div>)}</div>:<div className="text-[#9A5B13]">Gesperrt: {p.blockingReasons.join(' ')}</div>}</article>)}</div><strong>{result.stable===null?'Robustheit nicht bewertbar':result.stable?'Gleiche Spitzenvariante(n) in allen vier Profilen':'Spitzenvariante abhängig von Gewichtung'}</strong><p>Nur Stabilität innerhalb dieser vier Profile, kein statistischer Unsicherheitsnachweis.</p></section>;
 }
