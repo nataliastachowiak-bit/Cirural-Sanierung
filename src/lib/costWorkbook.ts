@@ -1,3 +1,4 @@
+import {applyWorkbookLayout} from './workbookLayout';
 import * as XLSX from 'xlsx';
 import type {Scenario} from '../types/resourceloop';
 import {calculateScenarioCosts} from '../engine/calculations';
@@ -15,7 +16,7 @@ export function createCostWorkbook(scenarios:Scenario[],projectName:string,compo
   const i=s.investmentInputs;if(i){const a=analyzeInvestment(s,i);investments.push([s.name,v(i.reservePct),v(a.reserve),v(a.budget),v(i.baselineScenarioCostEur),v(i.baselineEnergyKwh),v(i.scenarioEnergyKwh),v(i.energyPriceEurKwh),v(a.energySavingsKwh),v(a.annualSavingsEur),v(a.incrementalInvestmentEur),v(a.simpleEnergyPaybackYears),i.sourceRef]);}
  }
  for(const [name,rows] of [['Varianten',summary],['Kostenpositionen',items],['Wirtschaftlichkeit',investments]] as const){
-  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map((h)=>({wch:Math.max(18,Math.min(42,String(h).length+3))}));XLSX.utils.book_append_sheet(wb,ws,name);
+  const ws=XLSX.utils.aoa_to_sheet(rows);applyWorkbookLayout(ws,rows);XLSX.utils.book_append_sheet(wb,ws,name);
  }
  return wb;
 }
