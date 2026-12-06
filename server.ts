@@ -1,3 +1,4 @@
+import { validateScanResponse, validateDocumentResponse } from './src/lib/aiResponseValidation';
 import { validateUpload } from './src/lib/uploadValidation';
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
@@ -448,7 +449,7 @@ ${langRule}`;
         },
       });
 
-      const data = JSON.parse((response.text ?? '{}').trim());
+      const data = validateScanResponse(JSON.parse((response.text ?? '{}').trim()), scaleCalibrated);
       res.json({
         ...data,
         status: 'AI_HYPOTHESIS',
@@ -519,7 +520,7 @@ ${langRule}`,
         },
       });
 
-      const data = JSON.parse((response.text ?? '{}').trim());
+      const data = validateDocumentResponse(JSON.parse((response.text ?? '{}').trim()));
       res.json({
         ...data,
         status: 'AI_HYPOTHESIS',
