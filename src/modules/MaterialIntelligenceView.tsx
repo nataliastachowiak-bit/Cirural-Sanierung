@@ -1,3 +1,5 @@
+import { createMaterialEvidence } from '../lib/materialEvidence';
+import type { MaterialEvidence } from '../types/resourceloop';
 import { screenPollutants } from '../lib/pollutantRegister';
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -7,7 +9,7 @@ import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import { calculateComponentQuantities } from '../engine/calculations';
 
 export const MaterialIntelligenceView: React.FC = () => {
-  const { state, activeProject, activeComponent } = useWorkspace();
+  const { state, activeProject, activeComponent, updateComponent } = useWorkspace();
   const [query, setQuery] = useState('');
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>('');
 
@@ -105,6 +107,7 @@ export const MaterialIntelligenceView: React.FC = () => {
           <strong>{p.name}</strong><div>{p.context}</div><div>{p.matched?'Materialhinweis vorhanden – prüfen':'Kein Texthinweis – nicht ausgeschlossen'}</div><TrustStatusLabel status="UNKNOWN"/><div>{p.historicalHint}</div><div>{p.check}</div>{p.sourceUrl && <a className="underline text-[#063D2F]" href={p.sourceUrl} target="_blank" rel="noopener noreferrer">Fachquelle öffnen</a>}
         </article>)}</div>
       </section>}
+      {activeProject && activeComponent && <MaterialEvidencePanel key={activeComponent.id} records={activeComponent.materialEvidence ?? []} onAdd={record=>updateComponent(activeProject.id,activeComponent.id,{materialEvidence:[...(activeComponent.materialEvidence ?? []),record]},'Materialnachweis manuell erfasst: '+record.parameter)} />}
       {/* Material Library */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -176,3 +179,21 @@ export const MaterialIntelligenceView: React.FC = () => {
     </div>
   );
 };
+
+function MaterialEvidencePanel({records,onAdd}:{records:MaterialEvidence[];onAdd:(record:MaterialEvidence)=>void}){
+ const blank={kind:'LAB' as MaterialEvidence['kind'],parameter:'',result:'',unit:'',sourceRef:'',sampleRef:''};
+ const [draft,setDraft]=useState(blank);
+ const [error,setError]=useState('');
+ const fields=[['parameter','Parameter'],['result','Dokumentiertes Ergebnis / Abfallschlüssel'],['unit','Einheit (falls zutreffend)'],['sampleRef','Probenreferenz / Materialschicht'],['sourceRef','Berichtsnummer / Nachweisquelle']] as const;
+ return <section className="bg-white border border-[#101714]/10 rounded-md p-6 space-y-4 text-xs">
+  <h2 className="text-base font-semibold text-[#063D2F]">Material Evidence Register</h2>
+  <p>Manuell übertragene Angaben bleiben USER_PROVIDED. Keine automatische fachliche Bestätigung, Abfallfreigabe oder Änderung der Schadstoffbewertung.</p>
+  <form className="grid md:grid-cols-2 gap-3" onSubmit={e=>{e.preventDefault();const record=createMaterialEvidence(draft,crypto.randomUUID(),new Date().toISOString());if(!record){setError('Pflichtfelder und Abfallschlüssel prüfen (Format: 00 00 00, ggf. *).');return;}onAdd(record);setDraft(blank);setError('');}}>
+   <label className="flex flex-col gap-1">Nachweisart<select className="border rounded p-2" value={draft.kind} onChange={e=>setDraft({...draft,kind:e.target.value as MaterialEvidence['kind']})}><option value="LAB">Laborbefund</option><option value="CHEMICAL">Chemische Eigenschaft</option><option value="PHYSICAL">Physikalische Eigenschaft</option><option value="WASTE">Abfallklassifikation</option></select></label>
+   {fields.map(([key,label])=><label key={key} className="flex flex-col gap-1">{label}<input className="border rounded p-2" required={key!=='unit'} maxLength={2000} value={draft[key]} onChange={e=>setDraft({...draft,[key]:e.target.value})}/></label>)}
+   {error&&<p role="alert" className="text-red-700 md:col-span-2">{error}</p>}
+   <button type="submit" className="bg-[#063D2F] text-white rounded px-4 py-2 md:col-span-2">Nachweis erfassen</button>
+  </form>
+  <div className="space-y-2">{records.length===0?<p>Keine Materialnachweise erfasst.</p>:records.map(record=><article key={record.id} className="border rounded p-3 break-words"><div className="flex justify-between gap-2"><strong>{record.parameter} · {record.kind}</strong><TrustStatusLabel status="USER_PROVIDED"/></div><div>{record.result} {record.unit}</div><div>Probe: {record.sampleRef} · Quelle: {record.sourceRef}</div><div>Erfasst: {record.recordedAt}</div></article>)}</div>
+ </section>;
+}
