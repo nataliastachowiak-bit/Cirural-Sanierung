@@ -16,14 +16,14 @@ try{
  assert.ok(ready);
  const initial=await get();assert.equal(initial.status,404);assert.equal((await initial.json()).revision,'EMPTY');
  console.log('PASS empty isolated store');
- const seed=createDemoSeed();assert.ok(seed.projects.every(p=>p.isDemo));
+ const seed=JSON.parse(JSON.stringify(createDemoSeed())) as ReturnType<typeof createDemoSeed>;assert.ok(seed.projects.every(p=>p.isDemo));
  assert.equal((await put(seed)).status,428);
  console.log('PASS missing revision');
  assert.equal((await put({projects:[]},'EMPTY')).status,400);
  console.log('PASS malformed workspace');
  const saved=await put(seed,'EMPTY');assert.equal(saved.status,200);const first=(await saved.json()).revision;assert.match(first,/^[a-f0-9]{64}$/);
  console.log('PASS initial save');
- const loaded=await get();assert.equal(loaded.headers.get('cache-control'),'no-store');const initialState=await loaded.json();assert.equal(initialState.revision,first);assert.deepEqual(initialState.state,seed);
+ const loaded=await get();assert.equal(loaded.headers.get('cache-control'),'no-store');const initialState=await loaded.json();assert.equal(initialState.revision,first);assert.ok(JSON.stringify(initialState.state)===JSON.stringify(seed),'Persisted JSON differs from sent JSON');
  console.log('PASS reload and privacy header');
  const a=structuredClone(seed),b=structuredClone(seed);a.projects[0].name='Synthetic A';b.projects[0].name='Synthetic B';
  const results=await Promise.all([put(a,first),put(b,first)]);
