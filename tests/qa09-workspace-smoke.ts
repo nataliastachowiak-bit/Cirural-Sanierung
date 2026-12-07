@@ -14,6 +14,13 @@ try{
  let ready=false;
  for(let i=0;i<60;i++){if(server.exitCode!==null)throw Error('Server exited');try{ready=(await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).ok;if(ready)break;}catch{}await sleep(500);}
  assert.ok(ready);
+ for(const headers of [{'Host':'example.invalid'},{'Origin':'https://example.invalid'},{'Origin':'null'},{'Sec-Fetch-Site':'cross-site'}]){
+  const rejected=await fetch(base+'/api/workspace',{headers,signal:AbortSignal.timeout(6000)});
+  assert.equal(rejected.status,403,'Untrusted request must be denied');
+ }
+ const sameOrigin=await fetch(base+'/api/health',{headers:{Origin:base},signal:AbortSignal.timeout(6000)});
+ assert.equal(sameOrigin.status,200);
+ console.log('PASS API host/origin restrictions (5 cases)');
  const initial=await get();assert.equal(initial.status,404);assert.equal((await initial.json()).revision,'EMPTY');
  console.log('PASS empty isolated store');
  const seed=JSON.parse(JSON.stringify(createDemoSeed())) as ReturnType<typeof createDemoSeed>;assert.ok(seed.projects.every(p=>p.isDemo));
