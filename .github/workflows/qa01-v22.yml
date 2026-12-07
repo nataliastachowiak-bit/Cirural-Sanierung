@@ -13,8 +13,8 @@ jobs:
     env:
       GEMINI_API_KEY: ''
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
       - name: Install dependencies
@@ -25,6 +25,12 @@ jobs:
             echo "::warning::Committed lockfile missing; installation not reproducible."
             npm install --no-audit --no-fund
           fi
+      - name: Save resolved lockfile for review
+        uses: actions/upload-artifact@v5
+        with:
+          name: qa09-lockfile
+          path: package-lock.json
+          if-no-files-found: error
       - run: npm run lint
       - run: npm run build
       - run: npm test
@@ -38,7 +44,7 @@ jobs:
       - name: QA-08 generate actual DEMO export evidence
         run: npx --no-install tsx tests/qa08-export-evidence.ts
       - name: Upload QA-08 export evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: qa08-export-evidence
           path: qa08-evidence/
@@ -56,20 +62,19 @@ jobs:
           node -e "const fs=require('fs'); for(const name of ['all','production']){const a=JSON.parse(fs.readFileSync('qa09-security-evidence/npm-audit-'+name+'.json')); if(a.error||!a.metadata?.vulnerabilities)throw Error('Audit unavailable: '+name); console.log(name,JSON.stringify(a.metadata.vulnerabilities)); for(const [pkg,v] of Object.entries(a.vulnerabilities||{}))console.log(pkg,v.severity,JSON.stringify(v.fixAvailable));}"
       - name: Upload dependency audit evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: qa09-security-evidence
           path: qa09-security-evidence/
           retention-days: 30
       - name: Install browser test runner
         run: |
-          npm install --no-save --package-lock=false playwright@1.58.2
           npx playwright install --with-deps chromium
       - name: QA-09 MVP browser workflow
         run: node tests/qa09-mvp-browser.mjs
       - name: Upload browser evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: qa09-browser-evidence
           path: qa09-browser-evidence/
