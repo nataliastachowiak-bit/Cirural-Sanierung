@@ -151,9 +151,10 @@ try{
  console.log('PASS functional: persisted project lifecycle after reload');
 
  // Exact X/Y IHK fixtures in isolated server workspace; no real project data.
- const {register:registerTsx}=await import('node:module');
- registerTsx('tsx/esm',import.meta.url);
+ const {register:registerTsx}=await import('tsx/esm/api');
+ const unregisterTsx=registerTsx();
  const {createDemoSeed}=await import('../src/data/demoSeed.ts');
+ unregisterTsx();
  const codes=['R1_KEEP','R2_REPAIR_REUSE','R3_REFURBISH','R4_REMANUFACTURE','R5_RECYCLE'];
  const titles=['Tragfähigkeit / Befestigung','Schadstoff-/Materialnachweis','Brandschutz / Systemnachweis'];
  for(const [id,p1,e1,p2,e2,total1,total2] of [['X',7000,5000,8500,5500,47000,56500],['Y',7200,4800,8700,5300,48000,57500]]){
