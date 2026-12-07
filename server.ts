@@ -127,6 +127,7 @@ async function startServer() {
     res.json({
       ok: true,
       geminiConfigured: hasGemini,
+      externalAiEnabled: process.env.RESOURCELOOP_EXTERNAL_AI==='enabled',
       persistenceMode: 'LOCAL_SERVER_AND_BROWSER',
       timestamp: new Date().toISOString(),
     });
@@ -358,6 +359,12 @@ async function startServer() {
       res.status(400).json({ error: 'Ungültige Gebäude-Eingabedaten' });
       return;
     }
+    if(process.env.RESOURCELOOP_EXTERNAL_AI!=='enabled'){
+      res.status(503).json({error:'External AI disabled by local privacy policy'});return;
+    }
+    if(req.get('X-External-AI-Consent')!=='confirmed'){
+      res.status(403).json({error:'Explicit external AI transmission confirmation required'});return;
+    }
     const ai = getAiClient();
     if (!ai) {
       res.status(503).json({
@@ -427,7 +434,7 @@ ${langInstruction}`,
       });
     } catch (error) {
       res.status(502).json({
-        error: error instanceof Error ? error.message : 'Gemini Building Briefing fehlgeschlagen',
+        error: 'Gemini Building Briefing fehlgeschlagen',
       });
     }
   });
@@ -446,6 +453,12 @@ ${langInstruction}`,
     if (!validated.length || validated.some(p=>!p.data) || validated.reduce((sum,p)=>sum+(p.data ? Buffer.from(p.data,'base64').length : 0),0)>10*1024*1024) {
       res.status(400).json({ error: 'Ungültige oder zu große Datei.' });
       return;
+    }
+    if(process.env.RESOURCELOOP_EXTERNAL_AI!=='enabled'){
+      res.status(503).json({error:'External AI disabled by local privacy policy'});return;
+    }
+    if(req.get('X-External-AI-Consent')!=='confirmed'){
+      res.status(403).json({error:'Explicit external AI transmission confirmation required'});return;
     }
     const ai = getAiClient();
     if (!ai) { res.status(503).json({ error: 'GEMINI_API_KEY ist nicht konfiguriert.' }); return; }
@@ -524,6 +537,12 @@ ${langRule}`;
     if ((fileBase64 && !cleanBase64) || (!cleanBase64 && !textContent?.trim())) {
       res.status(400).json({ error: 'Ungültiger oder fehlender Dokumentinhalt.' }); return;
     }
+    if(process.env.RESOURCELOOP_EXTERNAL_AI!=='enabled'){
+      res.status(503).json({error:'External AI disabled by local privacy policy'});return;
+    }
+    if(req.get('X-External-AI-Consent')!=='confirmed'){
+      res.status(403).json({error:'Explicit external AI transmission confirmation required'});return;
+    }
     const ai = getAiClient();
     if (!ai) { res.status(503).json({ error: 'GEMINI_API_KEY ist nicht konfiguriert.' }); return; }
     const langRule =
@@ -588,6 +607,12 @@ ${langRule}`,
       res.status(400).json({ error: 'Ungültige Copilot-Anfrage' });
       return;
     }
+    if(process.env.RESOURCELOOP_EXTERNAL_AI!=='enabled'){
+      res.status(503).json({error:'External AI disabled by local privacy policy'});return;
+    }
+    if(req.get('X-External-AI-Consent')!=='confirmed'){
+      res.status(403).json({error:'Explicit external AI transmission confirmation required'});return;
+    }
     const ai = getAiClient();
     if (!ai) {
       res.status(503).json({
@@ -648,7 +673,7 @@ VERBINDLICHE REGELN:
       res.json(data);
     } catch (error) {
       res.status(502).json({
-        error: error instanceof Error ? error.message : 'AI Copilot Anfrage fehlgeschlagen',
+        error: 'AI Copilot Anfrage fehlgeschlagen',
       });
     }
   });
