@@ -47,6 +47,14 @@ try{
  await page.reload();
  await nav.getByRole('button',{name:'Decision Memory',exact:true}).click();
  await page.locator('article').filter({hasText:note}).waitFor();
+ // Exercise every navigation module with the isolated DEMO workspace.
+ for(const label of ['Dashboard','Projekte','Building Intelligence','Smart Scanner','Product Twin','Material Intelligence','Circular Decision Compass','Szenarienvergleich','Decision Memory','Data Trust Center','Reports','Einstellungen']){
+   await nav.getByRole('button',{name:label,exact:true}).click();
+   await page.locator('main h1').first().waitFor({state:'visible'});
+   await page.evaluate(()=>window.scrollTo(0,0));
+   await page.screenshot({path:'qa09-browser-evidence/module-'+label.replace(/[^a-zA-Z0-9]+/g,'-')+'.png',fullPage:true});
+   console.log('PASS module navigation: '+label);
+ }
  assert.deepEqual(errors,[]);
  console.log('PASS MVP browser workflow: MCDA gate, pending snapshot, review comment gate, PDF/XLSX downloads, reload');
 }finally{await browser?.close();server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null||server.signalCode!==null)resolve();else server.once('exit',resolve);});rmSync(dir,{recursive:true,force:true});}
