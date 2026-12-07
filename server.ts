@@ -1,3 +1,4 @@
+import {validateWorkspace} from './src/lib/workspaceValidation';
 import { fetchConstructionIndexTable } from './src/lib/genesisClient';
 import { validateScanResponse, validateDocumentResponse } from './src/lib/aiResponseValidation';
 import { validateUpload } from './src/lib/uploadValidation';
@@ -127,7 +128,9 @@ async function startServer() {
         return;
       }
       const raw = fs.readFileSync(WORKSPACE_FILE, 'utf-8');
-      res.json({ exists: true, state: JSON.parse(raw) });
+      const state=JSON.parse(raw);
+      if(!validateWorkspace(state)) {res.status(500).json({error:'Invalid stored workspace'});return;}
+      res.json({ exists: true, state });
     } catch (error) {
       res.status(500).json({ error: 'Workspace read failed' });
     }
@@ -136,7 +139,7 @@ async function startServer() {
   app.put('/api/workspace', (req: Request, res: Response) => {
     try {
       const body = req.body;
-      if (!body || !Array.isArray(body.projects)) {
+      if (!validateWorkspace(body)) {
         res.status(400).json({ error: 'Invalid workspace payload' });
         return;
       }
