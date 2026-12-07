@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createDemoSeed } from '../data/demoSeed';
 import type {
   AuditEvent,
@@ -89,48 +89,53 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [syncStatus, setSyncStatus] = useState<'SAVED_LOCAL' | 'SAVING' | 'ERROR'>('SAVED_LOCAL');
   const [hydratedFromServer, setHydratedFromServer] = useState(false);
 
-  // Hydrate from server local store on mount if available
-  useEffect(() => {
-    let mounted = true;
-    fetch('/api/workspace')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!mounted) return;
-        if (data?.exists && data.state && Array.isArray(data.state.projects) && data.state.projects.length > 0) {
+  const revision=useRef<string|null>(null);
+  const blocked=useRef(false);
+  const queue=useRef<Promise<void>>(Promise.resolve());
+  const generation=useRef(0);
+  const [syncMessage,setSyncMessage]=useState('');
+  // Load before allowing any server writes. A failed read is not an empty workspace.
+  useEffect(()=>{
+    let mounted=true;
+    (async()=>{
+      try{
+        const res=await fetch('/api/workspace',{cache:'no-store'});
+        if(!res.ok&&res.status!==404)throw Error('Read failed');
+        const data=await res.json();
+        if(!mounted)return;
+        if(res.status===404&&data.exists===false&&data.revision==='EMPTY')revision.current='EMPTY';
+        else if(res.ok&&data.exists&&Array.isArray(data.state?.projects)&&/^[a-f0-9]{64}$/.test(data.revision)){
+          revision.current=data.revision;
           setState(data.state);
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data.state));
-        }
-        setHydratedFromServer(true);
-      })
-      .catch(() => {
-        if (mounted) setHydratedFromServer(true);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  // Persist changes locally (browser + local backend JSON file)
-  useEffect(() => {
-    if (!hydratedFromServer) return;
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors
-    }
+        }else throw Error('Invalid response');
+      }catch{if(mounted){blocked.current=true;setSyncStatus('ERROR');setSyncMessage('Serverstand konnte nicht geladen werden. Serverspeicherung gesperrt.');}}
+      finally{if(mounted)setHydratedFromServer(true);}
+    })();
+    return()=>{mounted=false;};
+  },[]);
+  useEffect(()=>{
+    if(!hydratedFromServer)return;
+    // Keep unsaved changes separate from the shared localStorage cache.
+    try{sessionStorage.setItem(LOCAL_STORAGE_KEY+'_draft',JSON.stringify(state));}catch{}
+    if(blocked.current||!revision.current)return;
+    const seq=++generation.current;
     setSyncStatus('SAVING');
-    const timer = setTimeout(() => {
-      fetch('/api/workspace', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(state),
-      })
-        .then((res) => setSyncStatus(res.ok ? 'SAVED_LOCAL' : 'ERROR'))
-        .catch(() => setSyncStatus('ERROR'));
-    }, 350);
-
-    return () => clearTimeout(timer);
-  }, [state, hydratedFromServer]);
+    const timer=setTimeout(()=>{
+      queue.current=queue.current.then(async()=>{
+        if(blocked.current||seq!==generation.current)return;
+        try{
+          const res=await fetch('/api/workspace',{method:'PUT',headers:{'Content-Type':'application/json','X-Workspace-Revision':revision.current!},body:JSON.stringify(state)});
+          if(!res.ok){blocked.current=true;setSyncStatus('ERROR');setSyncMessage(res.status===409?'Speicherkonflikt: Ein anderer Browser hat neuere Daten gespeichert. Entwurf vor Neuladen exportieren.':'Serverspeicherung fehlgeschlagen. Entwurf vor Neuladen exportieren.');return;}
+          const result=await res.json();
+          if(!/^[a-f0-9]{64}$/.test(result.revision))throw Error('Invalid revision');
+          revision.current=result.revision;
+          try{localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify(state));}catch{}
+          if(seq===generation.current){setSyncStatus('SAVED_LOCAL');setSyncMessage('');}
+        }catch{blocked.current=true;setSyncStatus('ERROR');setSyncMessage('Verbindung unterbrochen. Speicherstand unklar; Entwurf vor Neuladen exportieren.');}
+      });
+    },350);
+    return()=>clearTimeout(timer);
+  },[state,hydratedFromServer]);
 
   const activeProject = useMemo(
     () => state.projects.find((p) => p.id === state.activeProjectId) ?? state.projects[0],
@@ -654,9 +659,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const resetDemoWorkspace = useCallback(() => {
-    const fresh = createDemoSeed();
-    setState(fresh);
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(fresh));
+    if(!window.confirm('Workspace durch DEMO-Daten ersetzen? Bitte vorher eine Sicherung exportieren.'))return;
+    setState(createDemoSeed());
   }, []);
 
   const value: WorkspaceContextValue = {
@@ -692,7 +696,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     syncStatus,
   };
 
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={value}>{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{children}</WorkspaceContext.Provider>;
 };
 
 export function useWorkspace() {
