@@ -22,6 +22,7 @@ try{
  await page.getByRole('heading',{name:/05 · Circular Decision Compass/}).waitFor();
  await page.getByRole('button',{name:'4. MCDA-Gewichtung'}).click();
  await page.getByText('Keine endgültige MCDA-Rangfolge angezeigt (Schutz vor Scheinpräzision)').waitFor();
+ await page.evaluate(()=>window.scrollTo(0,0));
  await page.screenshot({path:'qa09-browser-evidence/01-compass.png',fullPage:true});
  const note='DEMO Browserprüfung – keine Fachfreigabe';
  await page.getByPlaceholder('Begründung, offene Vorbehalte und nächste Prüfanforderungen festhalten…').fill(note);
@@ -32,6 +33,7 @@ try{
  await entry.waitFor();
  assert.equal(await entry.getByRole('button',{name:'Demo-Prüfstatus bestätigen'}).isEnabled(),false);
  await entry.getByText('PENDING_REVIEW',{exact:true}).waitFor();
+ await page.evaluate(()=>window.scrollTo(0,0));
  await page.screenshot({path:'qa09-browser-evidence/02-memory.png',fullPage:true});
  await nav.getByRole('button',{name:'Reports',exact:true}).click();
  for(const [label,name,signature] of [['PDF-Bericht herunterladen','report.pdf','%PDF-'],['Excel-Kalkulation (.xlsx)','report.xlsx','PK']]){
@@ -39,6 +41,7 @@ try{
  await download.saveAs('qa09-browser-evidence/'+name);
  assert.ok(readFileSync('qa09-browser-evidence/'+name).subarray(0,signature.length).toString()===signature);
  }
+ await page.evaluate(()=>window.scrollTo(0,0));
  await page.screenshot({path:'qa09-browser-evidence/03-reports.png',fullPage:true});
  await page.getByText('Lokal gespeichert',{exact:true}).waitFor();
  await page.reload();
