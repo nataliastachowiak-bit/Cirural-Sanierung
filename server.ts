@@ -134,7 +134,7 @@ async function startServer() {
       if(!valid){res.setHeader('WWW-Authenticate','Basic realm="ResourceLoop pilot", charset="UTF-8"');res.status(401).send('Protected synthetic-data pilot');return;}
       const origin=req.get('origin');
       if((origin!==undefined&&origin!==pilotOrigin!.origin)||req.get('sec-fetch-site')==='cross-site'||(!['GET','HEAD','OPTIONS'].includes(req.method)&&origin!==pilotOrigin!.origin)){res.status(403).send('Origin not allowed');return;}
-      if(/^\/api\/(ai|geo|cost)(\/|$)/.test(req.path)){res.status(503).json({status:'UNKNOWN',error:'External providers disabled in closed pilot'});return;}
+      if(/^\/api\/(ai|geo|cost)(\/|$)/i.test(req.path)){res.status(503).json({status:'UNKNOWN',error:'External providers disabled in closed pilot'});return;}
       next();
     });
   }
