@@ -1,3 +1,4 @@
+import {withFacadeProofGate} from '../lib/facadeProofGate';
 import { buildingLabels, emptyBasis, evaluateBuildingDecision } from '../lib/buildingDecision';
 import { aggregateBuildingScenario } from '../lib/buildingScenarios';
 import type { Project, Building, BuildingComparisonBasis } from '../types/resourceloop';
@@ -13,7 +14,7 @@ export const ScenarioComparisonView: React.FC = () => {
 
   const scenarios = useMemo(() => {
     if (!activeProject || !activeComponent) return [];
-    return activeProject.scenarios.filter((s) => s.componentId === activeComponent.id);
+    return activeProject.scenarios.filter((s) => s.componentId === activeComponent.id).map(s=>withFacadeProofGate(activeComponent,s));
   }, [activeProject, activeComponent]);
 
   const chartData = useMemo(() => {
