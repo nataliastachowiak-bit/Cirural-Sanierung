@@ -1,3 +1,4 @@
+import {withProjectFacadeProofGate} from './facadeProofGate';
 import {jsPDF} from 'jspdf';
 import type {Project,Building,Component} from '../types/resourceloop';
 import {calculateComponentQuantities,calculateScenarioCosts,evaluateProjectDataQuality} from '../engine/calculations';
@@ -6,6 +7,7 @@ import {buildingReport} from './buildingReport';
 export function createRenovationPdf(activeProject:Project,activeBuilding:Building,activeComponent?:Component){
  if(activeBuilding.projectId!==activeProject.id||!activeProject.buildings.some(b=>b.id===activeBuilding.id))throw Error('Invalid building scope');
  if(activeComponent&&(activeComponent.projectId!==activeProject.id||activeComponent.buildingId!==activeBuilding.id||!activeProject.components.some(c=>c.id===activeComponent.id)))throw Error('Invalid component scope');
+ activeProject=withProjectFacadeProofGate(activeProject);
  const quantities=activeComponent?calculateComponentQuantities(activeComponent):null;
  const dq=evaluateProjectDataQuality(activeProject);
  const scenarios=activeComponent?activeProject.scenarios.filter(s=>s.projectId===activeProject.id&&s.componentId===activeComponent.id):[];
