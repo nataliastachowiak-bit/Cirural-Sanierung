@@ -64,6 +64,7 @@ interface WorkspaceContextValue {
   resetDemoWorkspace: () => void;
   logAudit: (event: Omit<AuditEvent, 'id' | 'timestamp'>) => void;
   syncStatus: 'SAVED_LOCAL' | 'SAVING' | 'ERROR';
+  restoreWorkspaceBackup: (id:string)=>Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -95,6 +96,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const queue=useRef<Promise<void>>(Promise.resolve());
   const generation=useRef(0);
   const [syncMessage,setSyncMessage]=useState('');
+  const savedState=useRef<string|null>(null);
+  const restoring=useRef(false);
   // Load before allowing any server writes. A failed read is not an empty workspace.
   useEffect(()=>{
     let mounted=true;
@@ -130,6 +133,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           const result=await res.json();
           if(!/^[a-f0-9]{64}$/.test(result.revision))throw Error('Invalid revision');
           revision.current=result.revision;
+          savedState.current=JSON.stringify(state);
           try{localStorage.setItem(LOCAL_STORAGE_KEY,JSON.stringify(state));}catch{}
           if(seq===generation.current){setSyncStatus('SAVED_LOCAL');setSyncMessage('');}
         }catch{blocked.current=true;setSyncStatus('ERROR');setSyncMessage('Verbindung unterbrochen. Speicherstand unklar; Entwurf vor Neuladen exportieren.');}
@@ -137,6 +141,28 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },350);
     return()=>clearTimeout(timer);
   },[state,hydratedFromServer]);
+
+  const restoreWorkspaceBackup=async(id:string)=>{
+    if(restoring.current||blocked.current||!hydratedFromServer||syncStatus!=='SAVED_LOCAL'||savedState.current!==JSON.stringify(state)||!revision.current)throw Error('Zuerst aktuelle Änderungen speichern oder als JSON sichern.');
+    if(!window.confirm('Gesamten Workspace aus dieser Sicherung wiederherstellen? Der aktuelle Serverstand wird vorher gesichert.'))return;
+    restoring.current=true;blocked.current=true;++generation.current;
+    setSyncStatus('SAVING');
+    try{
+      await queue.current;
+      const response=await fetch('/api/workspace/restore',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Revision':revision.current!},body:JSON.stringify({id,confirm:true})});
+      if(!response.ok)throw Error('Wiederherstellung abgelehnt: '+response.status);
+      const result=await response.json();
+      const reload=await fetch('/api/workspace',{cache:'no-store'});
+      const data=await reload.json();
+      if(!reload.ok||!data.exists||data.revision!==result.revision||!Array.isArray(data.state?.projects))throw Error('Wiederhergestellter Stand konnte nicht bestätigt werden.');
+      revision.current=data.revision;
+      savedState.current=JSON.stringify(data.state);
+      try{localStorage.setItem(LOCAL_STORAGE_KEY,savedState.current!);}catch{}
+      setState(data.state);
+      blocked.current=false;setSyncStatus('SAVED_LOCAL');setSyncMessage('');
+    }catch(error){setSyncStatus('ERROR');setSyncMessage('Wiederherstellung nicht bestätigt. Lokalen Entwurf sichern und Seite neu laden.');throw error;}
+    finally{restoring.current=false;}
+  };
 
   const activeProject = useMemo(
     () => state.projects.find((p) => p.id === state.activeProjectId) ?? state.projects[0],
@@ -688,9 +714,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     resetDemoWorkspace,
     logAudit,
     syncStatus,
+    restoreWorkspaceBackup,
   };
 
-  return <WorkspaceContext.Provider value={value}>{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={value}>{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{children}{restoring.current&&<div className="fixed inset-0 z-[9999] bg-white/80 flex items-center justify-center" role="status">Workspace wird wiederhergestellt…</div>}</WorkspaceContext.Provider>;
 };
 
 export function useWorkspace() {
