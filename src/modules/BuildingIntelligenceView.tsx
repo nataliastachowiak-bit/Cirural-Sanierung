@@ -1,3 +1,4 @@
+import {confirmExternalAi} from '../lib/aiPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from 'lucide-react';
@@ -302,7 +303,7 @@ export const BuildingIntelligenceView: React.FC = () => {
           typicalAgeMaterials: typology.materials,
           potentialEnergyWeaknesses: typology.weaknesses,
           potentialPollutantHints: typology.pollutants,
-          renovationHistoryNote: renovationHistory,
+          renovationHistoryNote: undefined,
         },
         ...risks,
         gisLayersSnapshot: {
@@ -322,12 +323,13 @@ export const BuildingIntelligenceView: React.FC = () => {
     setBriefingLoading(true);
     setBriefingError(null);
     try {
+      if(!confirmExternalAi("Baujahr, Gebäudetyp, Nutzung, Geometrie, Material- und Risikohinweise werden übertragen; keine genaue Adresse."))return;
       const res = await fetch('/api/ai/building-briefing', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-External-AI-Consent':'confirmed' },
         body: JSON.stringify({
           language,
-          address: `${street} ${houseNumber}, ${postalCode} ${city}, ${country}`,
+          address: 'Nicht übermittelt',
           constructionYear: yearUnknown || !yearInput ? null : Number(yearInput),
           buildingType,
           buildingUsage,
