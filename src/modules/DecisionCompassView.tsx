@@ -1,3 +1,4 @@
+import { withFacadeProofGate, facadeProofGaps } from '../lib/facadeProofGate';
 import { evaluateSensitivity } from '../lib/mcdaSensitivity';
 import { calculateDocumentedPrice, type PriceEvidence } from '../lib/regionalPrice';
 import { analyzeInvestment, type InvestmentInputs } from '../lib/investmentAnalysis';
@@ -51,7 +52,7 @@ export const DecisionCompassView: React.FC = () => {
 
   const componentScenarios = useMemo(() => {
     if (!activeProject || !activeComponent) return [];
-    return activeProject.scenarios.filter((s) => s.componentId === activeComponent.id);
+    return activeProject.scenarios.filter((s) => s.componentId === activeComponent.id).map(s=>withFacadeProofGate(activeComponent,s));
   }, [activeProject, activeComponent]);
 
   const activeScenario = useMemo(
@@ -173,6 +174,7 @@ export const DecisionCompassView: React.FC = () => {
 
   const handleTechnicalStatusChange = (nextStatus: TechnicalStatus) => {
     if (!activeScenario) return;
+    if(nextStatus==='PASSED' && facadeProofGaps(activeComponent,activeScenario).length) return;
     upsertScenario(
       activeProject.id,
       { ...activeScenario, overallTechnicalStatus: nextStatus },
@@ -394,7 +396,7 @@ export const DecisionCompassView: React.FC = () => {
                         onChange={(e) => handleTechnicalStatusChange(e.target.value as TechnicalStatus)}
                         className="px-3 py-2 border border-[#101714]/20 rounded-md bg-white text-xs"
                       >
-                        <option value="PASSED">Prüfung bestanden (nur mit Nachweis)</option>
+                        <option value="PASSED" disabled={facadeProofGaps(activeComponent,activeScenario).length>0}>Prüfung bestanden (nur mit Nachweis)</option>
                         <option value="CONDITIONALLY_POSSIBLE">Bedingt möglich</option>
                         <option value="EXPERT_REVIEW_REQUIRED">Fachprüfung erforderlich</option>
                         <option value="EXCLUDED">Ausgeschlossen (mit Begründung)</option>
