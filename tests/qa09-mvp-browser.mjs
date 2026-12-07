@@ -159,9 +159,9 @@ try{
  for(const [id,p1,e1,p2,e2,total1,total2] of [['X',7000,5000,8500,5500,47000,56500],['Y',7200,4800,8700,5300,48000,57500]]){
    const fixture=createDemoSeed(),project=fixture.projects[0],component=project.components[0],building=project.buildings.find(b=>b.id===component.buildingId),template=project.scenarios[0];
    project.name='IHK SYNTHETIC '+id;project.isDemo=true;project.components=[component];project.buildings=[building];project.documents=[];project.decisions=[];project.inspectionTasks=[];
-   component.name='IHK Fassade '+id;component.dimensions={lengthM:2,heightM:2,openingAreaM2:0,quantityCount:6,unitLabel:'Stk'};component.layers=[];component.photos=[];component.documentIds=[];component.observations={};component.hypotheses=[];component.technicalProofs=[];component.openInspectionRequirements=titles;component.conditionRating='WORN';component.conditionNote='Oberflächenverschleiß, Dichtung gealtert';component.remainingServiceLifeYears=null;
+   component.name='IHK Fassade '+id;component.dimensions={lengthM:2,heightM:2,openingAreaM2:0,quantityCount:6,unitLabel:'Stk'};component.layers=[];component.photos=[];component.documentIds=[];component.observations={};component.hypotheses=[];component.technicalProofs=[];component.openInspectionRequirements=[];component.conditionRating='WORN';component.conditionNote='Oberflächenverschleiß, Dichtung gealtert';component.remainingServiceLifeYears=null;
    const item=(name,quantity,price)=>({id:name,category:'OTHER',label:name,quantity,unit:quantity===1?'pauschal':'Stk',unitPriceNetEur:price,status:price===null?'UNKNOWN':'USER_PROVIDED',sourceNote:'IHK synthetic net price'});
-   project.scenarios=codes.map((code,i)=>({...template,id:'ihk-'+id+'-'+i,componentId:component.id,strategyCode:code,name:code,isCircular:true,isDemoAssumption:true,overallTechnicalStatus:'EXPERT_REVIEW_REQUIRED',technicalSummaryRationale:'STOP – Fachprüfung erforderlich',technicalConstraints:titles.map((title,j)=>({id:'proof-'+j,domain:['STRUCTURAL','REQUIRED_TESTS','FIRE_PROTECTION'][j],title,status:'UNKNOWN',rationale:'Nachweis fehlt'})),requiredTests:titles,missingDataSummary:titles,availableDataSummary:['Synthetische Testdaten'],risks:[],costItems:i===1?[item('Elemente',6,p1),item('Nebenleistungen',1,e1)]:i===2?[item('Elemente',6,p2),item('Nebenleistungen',1,e2)]:[item('Kosten fehlen',6,null)],environmentalImpact:{preservedMaterialKg:null,avoidedPrimaryMaterialKg:null,expectedWasteKg:null,reusePotentialKg:null,recyclingMassKg:null,ghgEmissionsKgCo2e:null,systemBoundary:null,functionalEquivalenceNote:'',serviceLifeYears:null,status:'UNKNOWN',missingIndicators:['CO2','Materialbilanz']},annualMaintenanceEur:null,documentedResidualValueEur:null,documentedDurationDays:null,durationSource:''}));
+   project.scenarios=codes.map((code,i)=>({...template,id:'ihk-'+id+'-'+i,componentId:component.id,strategyCode:code,name:code,isCircular:true,isDemoAssumption:true,overallTechnicalStatus:'PASSED',technicalSummaryRationale:'Synthetic unverified status',technicalConstraints:[],requiredTests:[],missingDataSummary:[],availableDataSummary:['Synthetische Testdaten'],risks:[],costItems:i===1?[item('Elemente',6,p1),item('Nebenleistungen',1,e1)]:i===2?[item('Elemente',6,p2),item('Nebenleistungen',1,e2)]:[item('Kosten fehlen',6,null)],environmentalImpact:{preservedMaterialKg:null,avoidedPrimaryMaterialKg:null,expectedWasteKg:null,reusePotentialKg:null,recyclingMassKg:null,ghgEmissionsKgCo2e:null,systemBoundary:null,functionalEquivalenceNote:'',serviceLifeYears:null,status:'UNKNOWN',missingIndicators:['CO2','Materialbilanz']},annualMaintenanceEur:null,documentedResidualValueEur:null,documentedDurationDays:null,durationSource:''}));
    fixture.projects=[project];fixture.activeProjectId=project.id;fixture.activeBuildingId=building.id;fixture.activeComponentId=component.id;fixture.auditEvents=[];fixture.reports=[];
    await page.getByText('Lokal gespeichert',{exact:true}).waitFor();await page.goto('about:blank');
    const current=await (await fetch(base+'/api/workspace')).json();
@@ -173,6 +173,11 @@ try{
     await xy.goto(base);
     const n=xy.getByRole('navigation',{name:'Hauptnavigation'});
     const goXY=async label=>{await n.getByRole('button',{name:label,exact:true}).click();await xy.locator('main h1').first().waitFor({state:'visible'});};
+    await goXY('Data Trust Center');
+    const gaps=xy.getByTestId('facade-proof-gaps').locator('article').filter({hasText:'IHK Fassade '+id});
+    await gaps.getByText('STOP · 3 kritische Nachweise offen').waitFor();
+    for(const title of titles)await gaps.getByText(title+' · UNKNOWN',{exact:true}).waitFor();
+    await xy.screenshot({path:'qa09-browser-evidence/ihk-'+id+'-gt06.png',fullPage:true});
     await goXY('Szenarienvergleich');
     const row=xy.getByRole('row').filter({hasText:'4. Welche Kosten entstehen?'});
     await row.waitFor();const costText=await row.innerText();
@@ -199,7 +204,7 @@ try{
     }
     await xy.getByText('Lokal gespeichert',{exact:true}).waitFor();await xy.reload();await goXY('Decision Memory');await xy.locator('article').filter({hasText:note}).waitFor();
     const saved=(await (await fetch(base+'/api/workspace')).json()).state.projects[0].decisions.find(d=>d.humanDecisionRationale===note);
-    assert.ok(saved);assert.equal(saved.approval.decisionStatus,'PENDING_REVIEW');assert.deepEqual(saved.consideredScenarios.map(s=>s.totalNetCostEur),[null,total1,total2,null,null]);assert.deepEqual(xyErrors,[]);
+    assert.ok(saved);assert.equal(saved.approval.decisionStatus,'PENDING_REVIEW');assert.ok(saved.consideredScenarios.every(s=>s.technicalStatus==='EXPERT_REVIEW_REQUIRED'));for(const title of titles)assert.ok(saved.expertChecks.includes(title));assert.deepEqual(saved.consideredScenarios.map(s=>s.totalNetCostEur),[null,total1,total2,null,null]);assert.deepEqual(xyErrors,[]);
     console.log('PASS IHK '+id+' browser: exact costs, UNKNOWN, MCDA gate, pending snapshot, PDF/XLSX file signatures, persisted snapshot');
    }finally{await context.close();}
    // Restore original page only to reuse the existing readiness assertion before next fixture.
