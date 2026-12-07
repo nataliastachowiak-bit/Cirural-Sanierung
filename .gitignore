@@ -10,3 +10,6 @@ coverage/
 /data/workspace.json
 /data/workspace.json.tmp
 /qa08-evidence/
+
+/data/backups/
+/data/workspace.json.*.tmp
