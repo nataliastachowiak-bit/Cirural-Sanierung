@@ -14,7 +14,7 @@ try{
  let ready=false;
  for(let i=0;i<60;i++){if(server.exitCode!==null)throw Error('Server exited');try{ready=(await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).ok;if(ready)break;}catch{}await sleep(500);}
  assert.ok(ready);
- for(const headers of [{'Host':'example.invalid'},{'Origin':'https://example.invalid'},{'Origin':'null'},{'Sec-Fetch-Site':'cross-site'}]){
+ for(const headers of ([{'Host':'example.invalid'},{'Origin':'https://example.invalid'},{'Origin':'null'},{'Sec-Fetch-Site':'cross-site'}] as Record<string,string>[])){
   const rejected=await fetch(base+'/api/workspace',{headers,signal:AbortSignal.timeout(6000)});
   assert.equal(rejected.status,403,'Untrusted request must be denied');
  }
