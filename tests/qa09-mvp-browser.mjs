@@ -144,7 +144,7 @@ try{
  await page.getByText('Lokal gespeichert',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Sicherungen prüfen und laden'}).click();
  await page.getByText('Sicherungen geladen.',{exact:true}).waitFor();
- await page.getByText('VERIFIED',{exact:true}).first().waitFor();
+ await page.getByTestId('backup-integrity').filter({hasText:/^VERIFIED$/}).first().waitFor();
  await proof('backup-list');
  await page.reload();await go('Projekte');await projectRow.waitFor();
  await projectRow.getByText('PREPARATION',{exact:true}).waitFor();
