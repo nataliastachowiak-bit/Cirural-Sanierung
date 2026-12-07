@@ -1,12 +1,12 @@
 # IHK-MVP: Abnahmestufen und interne Plausibilitätsprüfung
-Stand 07.12.2026 · dokumentierte Testquellen, keine unterschriebene Fachfreigabe.
+Stand 08.12.2026 · dokumentierte Testquellen, keine unterschriebene Fachfreigabe.
 
 ## Geltungsbereich
 ResourceLoop AI unterstützt Entscheidungen, ersetzt keine Gutachten. Kernfall: Aluminium-Fassadenelement; GIS, Scanner und Gebäudevarianten sind Erweiterungen. DG-02 bleibt eine getrennte Dozentenentscheidung.
 
 | Stufe | Status | Nachweis bzw. Voraussetzung |
 |---|---|---|
-| Technische Abnahme | Teilnachweise PASS; Gesamtabnahme offen | Produkt-CI 47905449050 PASS (161/161 dokumentiert), X/Y und GT-06, 6/6 Export-Regressionen; Pilot-CI 47911850851 PASS (162/162 dokumentiert). Historische Auditbefunde behoben; Export-Sichtprüfung und Online-Funktionsabnahme offen |
+| Technische Abnahme | Teilnachweise PASS; Gesamtabnahme offen | Produkt-CI 47905449050 PASS (161/161 dokumentiert), X/Y und GT-06, 6/6 Export-Regressionen; Pilot-CI 47911850851 PASS (162/162 dokumentiert). Historische Auditbefunde behoben; Live-Teilabnahme Desktop/Mobil und PDF X/Y bestanden; Excel-Inhalte X/Y laut Prüfprotokoll bestanden; vollständige native Excel-Sichtprüfung und Gesamtabnahme offen |
 | Interne fachliche Prüfung | Regel- und Rechenplausibilität dokumentiert; F-01–F-07 persönlich bestätigt | Selbsterklärung der Projektleitung vom 07.12.; synthetische Referenzen, keine unabhängige Fachfreigabe |
 | Externe Fachfreigabe | Offen / späterer Praxiseinsatz | Geeignete Fachverantwortliche prüfen konkrete Anwendungen; keine Zertifizierung behauptet |
 | Nutzervalidierung | Offen | Reale Testaufgaben, Baseline, Zeit, Qualität und Feedback |
@@ -36,10 +36,18 @@ Vor geschlossenen Nutzertests: technische Gates, sichere isolierte Testversion, 
 | Aufgabe | Nachgewiesener Stand | Rest |
 |---|---|---|
 | DG-02 | Scope dokumentiert | Schriftliche Dozentenfreigabe |
-| Browser/E2E und Exporte | Produkt-CI und X/Y bestanden; Export-Regression 6/6 | Vollständige visuelle und inhaltliche Exportprüfung |
+| Browser/E2E und Exporte | Produkt-CI und X/Y bestanden; Export-Regression 6/6 | PDF X/Y und Excel-Inhalte X/Y geprüft; native Excel-Gesamtsichtprüfung offen |
 | Live-Daten und Datenschutz | Dependency-Audit und Pilot-Sicherheitschecks bestanden | Live-Anbieter, Aufbewahrung, Logging, Betriebsfreigabe |
-| Geschützter Pilot | Render LIVE; Anmeldung/Fall X laut dokumentiertem Nutzerscreenshot; Reset implementiert | Dashboard-Nachweise 0 statt 3, Y/Reset, direkter Link, Export und Mobilprüfung |
+| Geschützter Pilot | Render LIVE; Anmeldung/Fall X laut dokumentiertem Nutzerscreenshot; Reset implementiert | Dashboard korrigiert (3 Nachweise, 7 Lücken, UNKNOWN); X/Y-Retest und mobile Teilabnahme bestanden; initialer Resetfehler bleibt dokumentiert |
 | Nutzervalidierung | Interne Eigenprüfung bestätigt | Reale A/B-Tests, Baseline, KPI-Istwerte |
 | Abgabe | Vorarbeiten dokumentiert | Finaler Bericht, Präsentation, formale Abgabe |
 
 Quellen: [Produkt-CI](https://github.com/nataliastachowiak-bit/Cirural-Sanierung/actions/runs/47905449050), [Pilot-CI](https://github.com/nataliastachowiak-bit/Cirural-Sanierung/actions/runs/47911850851), [Miro-Kanban](https://miro.com/app/board/uXjVENfy-Hg=/?moveToWidget=3458764690817426944). Geschütztes IHK-Cockpit b33d67e auf Render LIVE; dies ist keine Produktabnahme.
+
+## Live-Abnahmeprotokoll 08.12.2026 (interne Prüfung)
+- 00:33 Desktop X: 3 fehlende Nachweise, 7 Datenlücken, Ressourcen UNKNOWN. 00:34 Reset zunächst fehlgeschlagen; nach Schließen des zweiten Tabs und Neuladen Y erfolgreich. Ursache nicht gesichert.
+- 00:35 Y: R2 48.000 EUR, R3 57.500 EUR netto; Fachprüfung erforderlich; alle vier MCDA-Gewichtungsprofile gesperrt.
+- 00:45–00:49 iPhone/Safari: Zugang, Dashboard, Compass, Y→X und X→Y sowie KPI-Konsistenz anhand Nutzerscreenshots nachgewiesen. Kontextzeile teilweise abgeschnitten.
+- PDF X/Y je 4 Seiten: X R2 47.000 EUR, R3 56.500 EUR; Y R2 48.000 EUR, R3 57.500 EUR; Masse und CO2 UNKNOWN; keine Rangfolge; DEMO. 15 strategiebezogene Prüfanforderungen vs. 3 Nachweisarten im Dashboard.
+- Excel X/Y laut bisherigem Prüfprotokoll je 13 Blätter, keine Zellfehler, Kosten konsistent; Haupttabelle X gerendert, vollständige native Excel-Sichtprüfung offen. Dateinamen X/Y nicht unterscheidbar, leere Blätter ohne Hinweis. Originaldateien und Screenshots im Chat, nicht in diesem Repository archiviert.
+- M4 bleibt Teilabnahme; keine externe Fachfreigabe, Nutzervalidierung oder DG-02 vorweggenommen.
