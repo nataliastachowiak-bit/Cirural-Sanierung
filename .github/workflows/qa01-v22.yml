@@ -44,3 +44,6 @@ jobs:
           path: qa08-evidence/
           if-no-files-found: error
           retention-days: 30
+
+      - name: QA-09 workspace HTTP revision tests
+        run: npx --no-install tsx tests/qa09-workspace-smoke.ts
