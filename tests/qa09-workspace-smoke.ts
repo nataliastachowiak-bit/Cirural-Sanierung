@@ -50,4 +50,19 @@ try{
  const next=await put(seed,latest.revision);assert.equal(next.status,200);
  assert.deepEqual((await (await get()).json()).state,seed);
  console.log('PASS refreshed revision permits save');
+ const list=await fetch(base+'/api/workspace/backups');assert.equal(list.status,200);
+ const backups=(await list.json()).backups;
+ assert.ok(backups.length>=2);
+ const target=backups.find((b:{sha256:string;integrity:string})=>b.sha256===latest.revision&&b.integrity==='VERIFIED');assert.ok(target);
+ const restore=(revision:string|undefined,confirm:boolean,id=target.id)=>fetch(base+'/api/workspace/restore',{method:'POST',headers:{'Content-Type':'application/json',...(revision?{'X-Workspace-Revision':revision}:{})},body:JSON.stringify({id,confirm}),signal:AbortSignal.timeout(6000)});
+ const current=(await (await get()).json()).revision;
+ assert.equal((await restore(undefined,true)).status,428);
+ assert.equal((await restore(current,false)).status,400);
+ assert.equal((await restore(latest.revision,true)).status,409);
+ assert.equal((await restore(current,true,'../workspace')).status,400);
+ assert.deepEqual((await (await get()).json()).state,seed);
+ const restored=await restore(current,true);assert.equal(restored.status,200);
+ assert.equal((await restored.json()).revision,latest.revision);
+ assert.deepEqual((await (await get()).json()).state,winner);
+ console.log('PASS backup listing, confirmation, stale revision, invalid ID and verified HTTP restore (6 checks)');
 }finally{server.kill('SIGTERM');await new Promise<void>(resolve=>{if(server.exitCode!==null||server.signalCode!==null)resolve();else server.once('exit',()=>resolve());});rmSync(dir,{recursive:true,force:true});}
