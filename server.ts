@@ -108,6 +108,16 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', (_req,res,next)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');next();});
+  // Local demonstrator only: deny unexpected Host and browser origins before reading request bodies.
+  app.use('/api', (req,res,next)=>{
+    const allowedHosts=new Set(['localhost:'+PORT,'127.0.0.1:'+PORT,'[::1]:'+PORT]);
+    const host=req.get('host')?.toLowerCase()??'';
+    if(!allowedHosts.has(host)){res.status(403).json({error:'Host not allowed'});return;}
+    const origin=req.get('origin');
+    if(origin!==undefined&&origin!=='http://'+host){res.status(403).json({error:'Origin not allowed'});return;}
+    if(req.get('sec-fetch-site')==='cross-site'){res.status(403).json({error:'Cross-site request denied'});return;}
+    next();
+  });
   app.use(express.json({ limit: '16mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -640,7 +650,7 @@ VERBINDLICHE REGELN:
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, '127.0.0.1', () => {
     console.log(`ResourceLoop AI Server listening on http://localhost:${PORT}`);
   });
 }
