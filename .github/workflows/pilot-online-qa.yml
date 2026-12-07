@@ -5,6 +5,7 @@ on:
     branches: [pilot/ihk-protected]
     paths:
       - '.github/workflows/pilot-online-qa.yml'
+      - 'tests/qa-pilot-online.mjs'
 permissions:
   contents: read
 concurrency:
