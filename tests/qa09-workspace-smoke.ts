@@ -1,0 +1,41 @@
+import {spawn} from 'node:child_process';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {createDemoSeed} from '../src/data/demoSeed';
+const dir=mkdtempSync(join(tmpdir(),'resourceloop-qa09-'));
+const port=39739,base='http://127.0.0.1:'+port;
+const server=spawn(process.execPath,['--import','tsx','server.ts'],{env:{...process.env,PORT:String(port),NODE_ENV:'production',GEMINI_API_KEY:'',GENESIS_TOKEN:'',RESOURCELOOP_DATA_DIR:dir},stdio:'inherit'});
+const get=()=>fetch(base+'/api/workspace',{signal:AbortSignal.timeout(6000)});
+const put=(state:unknown,revision?:string)=>fetch(base+'/api/workspace',{method:'PUT',headers:{'Content-Type':'application/json',...(revision?{'X-Workspace-Revision':revision}:{})},body:JSON.stringify(state),signal:AbortSignal.timeout(6000)});
+try{
+ let ready=false;
+ for(let i=0;i<60;i++){if(server.exitCode!==null)throw Error('Server exited');try{ready=(await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).ok;if(ready)break;}catch{}await sleep(500);}
+ assert.ok(ready);
+ const initial=await get();assert.equal(initial.status,404);assert.equal((await initial.json()).revision,'EMPTY');
+ console.log('PASS empty isolated store');
+ const seed=createDemoSeed();assert.ok(seed.projects.every(p=>p.isDemo));
+ assert.equal((await put(seed)).status,428);
+ console.log('PASS missing revision');
+ assert.equal((await put({projects:[]},'EMPTY')).status,400);
+ console.log('PASS malformed workspace');
+ const saved=await put(seed,'EMPTY');assert.equal(saved.status,200);const first=(await saved.json()).revision;assert.match(first,/^[a-f0-9]{64}$/);
+ console.log('PASS initial save');
+ const loaded=await get();assert.equal(loaded.headers.get('cache-control'),'no-store');const initialState=await loaded.json();assert.equal(initialState.revision,first);assert.deepEqual(initialState.state,seed);
+ console.log('PASS reload and privacy header');
+ const a=structuredClone(seed),b=structuredClone(seed);a.projects[0].name='Synthetic A';b.projects[0].name='Synthetic B';
+ const results=await Promise.all([put(a,first),put(b,first)]);
+ assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);
+ const winner=results[0].status===200?a:b;
+ const latest=await (await get()).json();assert.deepEqual(latest.state,winner);assert.notEqual(latest.revision,first);
+ assert.deepEqual(JSON.parse(readFileSync(join(dir,'workspace.json'),'utf8')),winner);
+ console.log('PASS concurrent writers: one accepted, one rejected; persisted winner preserved');
+ assert.equal((await put(seed,first)).status,409);
+ assert.deepEqual((await (await get()).json()).state,winner);
+ console.log('PASS stale retry cannot overwrite');
+ const next=await put(seed,latest.revision);assert.equal(next.status,200);
+ assert.deepEqual((await (await get()).json()).state,seed);
+ console.log('PASS refreshed revision permits save');
+}finally{server.kill('SIGTERM');await new Promise<void>(resolve=>{if(server.exitCode!==null||server.signalCode!==null)resolve();else server.once('exit',()=>resolve());});rmSync(dir,{recursive:true,force:true});}
