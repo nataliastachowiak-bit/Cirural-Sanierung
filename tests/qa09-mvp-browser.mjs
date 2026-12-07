@@ -149,6 +149,61 @@ try{
  await page.reload();await go('Projekte');await projectRow.waitFor();
  await projectRow.getByText('PREPARATION',{exact:true}).waitFor();
  console.log('PASS functional: persisted project lifecycle after reload');
+
+ // Exact X/Y IHK fixtures in isolated server workspace; no real project data.
+ const {createDemoSeed}=await import('../src/data/demoSeed.ts');
+ const codes=['R1_KEEP','R2_REPAIR_REUSE','R3_REFURBISH','R4_REMANUFACTURE','R5_RECYCLE'];
+ const titles=['Tragfähigkeit / Befestigung','Schadstoff-/Materialnachweis','Brandschutz / Systemnachweis'];
+ for(const [id,p1,e1,p2,e2,total1,total2] of [['X',7000,5000,8500,5500,47000,56500],['Y',7200,4800,8700,5300,48000,57500]]){
+   const fixture=createDemoSeed(),project=fixture.projects[0],component=project.components[0],building=project.buildings.find(b=>b.id===component.buildingId),template=project.scenarios[0];
+   project.name='IHK SYNTHETIC '+id;project.isDemo=true;project.components=[component];project.buildings=[building];project.documents=[];project.decisions=[];project.inspectionTasks=[];
+   component.name='IHK Fassade '+id;component.dimensions={lengthM:2,heightM:2,openingAreaM2:0,quantityCount:6,unitLabel:'Stk'};component.layers=[];component.photos=[];component.documentIds=[];component.observations={};component.hypotheses=[];component.technicalProofs=[];component.openInspectionRequirements=titles;component.conditionRating='WORN';component.conditionNote='Oberflächenverschleiß, Dichtung gealtert';component.remainingServiceLifeYears=null;
+   const item=(name,quantity,price)=>({id:name,category:'OTHER',label:name,quantity,unit:quantity===1?'pauschal':'Stk',unitPriceNetEur:price,status:price===null?'UNKNOWN':'USER_PROVIDED',sourceNote:'IHK synthetic net price'});
+   project.scenarios=codes.map((code,i)=>({...template,id:'ihk-'+id+'-'+i,componentId:component.id,strategyCode:code,name:code,isCircular:true,isDemoAssumption:true,overallTechnicalStatus:'EXPERT_REVIEW_REQUIRED',technicalSummaryRationale:'STOP – Fachprüfung erforderlich',technicalConstraints:titles.map((title,j)=>({id:'proof-'+j,domain:['STRUCTURAL','REQUIRED_TESTS','FIRE_PROTECTION'][j],title,status:'UNKNOWN',rationale:'Nachweis fehlt'})),requiredTests:titles,missingDataSummary:titles,availableDataSummary:['Synthetische Testdaten'],risks:[],costItems:i===1?[item('Elemente',6,p1),item('Nebenleistungen',1,e1)]:i===2?[item('Elemente',6,p2),item('Nebenleistungen',1,e2)]:[item('Kosten fehlen',6,null)],environmentalImpact:{preservedMaterialKg:null,avoidedPrimaryMaterialKg:null,expectedWasteKg:null,reusePotentialKg:null,recyclingMassKg:null,ghgEmissionsKgCo2e:null,systemBoundary:null,functionalEquivalenceNote:'',serviceLifeYears:null,status:'UNKNOWN',missingIndicators:['CO2','Materialbilanz']},annualMaintenanceEur:null,documentedResidualValueEur:null,documentedDurationDays:null,durationSource:''}));
+   fixture.projects=[project];fixture.activeProjectId=project.id;fixture.activeBuildingId=building.id;fixture.activeComponentId=component.id;fixture.auditEvents=[];fixture.reports=[];
+   await page.getByText('Lokal gespeichert',{exact:true}).waitFor();await page.goto('about:blank');
+   const current=await (await fetch(base+'/api/workspace')).json();
+   const put=await fetch(base+'/api/workspace',{method:'PUT',headers:{'Content-Type':'application/json','X-Workspace-Revision':current.revision},body:JSON.stringify(fixture)});assert.equal(put.status,200,await put.text());
+   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
+   const xy=await context.newPage();const xyErrors=[];xy.on('pageerror',e=>xyErrors.push(e.message));
+   try{
+    await xy.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
+    await xy.goto(base);
+    const n=xy.getByRole('navigation',{name:'Hauptnavigation'});
+    const goXY=async label=>{await n.getByRole('button',{name:label,exact:true}).click();await xy.locator('main h1').first().waitFor({state:'visible'});};
+    await goXY('Szenarienvergleich');
+    const row=xy.getByRole('row').filter({hasText:'4. Welche Kosten entstehen?'});
+    await row.waitFor();const costText=await row.innerText();
+    for(const total of [total1,total2])assert.ok(costText.includes(total.toLocaleString('de-DE')+' € netto'),costText);
+    assert.equal((costText.match(/UNKNOWN/g)||[]).length,3);
+    await xy.screenshot({path:'qa09-browser-evidence/ihk-'+id+'-costs.png',fullPage:true});
+    await goXY('Circular Decision Compass');
+    await xy.getByRole('button',{name:'4. MCDA-Gewichtung'}).click();
+    await xy.getByText('Keine endgültige MCDA-Rangfolge angezeigt (Schutz vor Scheinpräzision)').waitFor();
+    const note='IHK '+id+' STOP – drei kritische Nachweise offen';
+    await xy.getByPlaceholder('Begründung, offene Vorbehalte und nächste Prüfanforderungen festhalten…').fill(note);
+    await xy.getByRole('button',{name:'Entscheidungssnapshot speichern'}).click();
+    await xy.getByText(/Entscheidungs-Snapshot v\d+ im Decision Memory zur Prüfung gespeichert/).waitFor();
+    await goXY('Decision Memory');
+    const snap=xy.locator('article').filter({hasText:note});
+    await snap.waitFor();await snap.getByText('PENDING_REVIEW',{exact:true}).waitFor();
+    assert.equal(await snap.getByRole('button',{name:'Demo-Prüfstatus bestätigen'}).isEnabled(),false);
+    for(const total of [total1,total2])assert.ok((await snap.innerText()).includes(total.toLocaleString('de-DE')+' €'));
+    await xy.screenshot({path:'qa09-browser-evidence/ihk-'+id+'-memory.png',fullPage:true});
+    await goXY('Reports');
+    for(const [label,ext,signature] of [['PDF-Bericht herunterladen','pdf','%PDF-'],['Excel-Kalkulation (.xlsx)','xlsx','PK']]){
+     const [download]=await Promise.all([xy.waitForEvent('download'),xy.getByRole('button',{name:label,exact:true}).click()]);
+     const file='qa09-browser-evidence/ihk-'+id+'.'+ext;await download.saveAs(file);assert.equal(readFileSync(file).subarray(0,signature.length).toString(),signature);
+    }
+    await xy.getByText('Lokal gespeichert',{exact:true}).waitFor();await xy.reload();await goXY('Decision Memory');await xy.locator('article').filter({hasText:note}).waitFor();
+    const saved=(await (await fetch(base+'/api/workspace')).json()).state.projects[0].decisions.find(d=>d.humanDecisionRationale===note);
+    assert.ok(saved);assert.equal(saved.approval.decisionStatus,'PENDING_REVIEW');assert.deepEqual(saved.consideredScenarios.map(s=>s.totalNetCostEur),[null,total1,total2,null,null]);assert.deepEqual(xyErrors,[]);
+    console.log('PASS IHK '+id+' browser: exact costs, UNKNOWN, MCDA gate, pending snapshot, PDF/XLSX file signatures, persisted snapshot');
+   }finally{await context.close();}
+   // Restore original page only to reuse the existing readiness assertion before next fixture.
+   await page.goto(base);
+ }
+
  assert.deepEqual(errors,[]);
  console.log('PASS MVP browser workflow: MCDA gate, pending snapshot, review comment gate, PDF/XLSX downloads, reload');
 }finally{await browser?.close();server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null||server.signalCode!==null)resolve();else server.once('exit',resolve);});rmSync(dir,{recursive:true,force:true});}
