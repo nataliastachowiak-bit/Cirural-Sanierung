@@ -282,7 +282,7 @@ export const DecisionCompassView: React.FC = () => {
                     key={strat.code}
                     type="button"
                     onClick={() => setSelectedStrategy(strat.code)}
-                    className={`text-left p-4 rounded-md border transition-colors flex flex-col justify-between gap-2 ${
+                    className={`text-left min-w-0 p-4 rounded-md border transition-colors flex flex-col justify-between gap-2 ${
                       isActive
                         ? 'bg-[#063D2F] text-white border-[#063D2F]'
                         : 'bg-white text-[#101714] border-[#101714]/12 hover:border-[#063D2F]'
@@ -297,13 +297,13 @@ export const DecisionCompassView: React.FC = () => {
                         {strat.shortLabel}
                       </div>
                     </div>
-                    <div className="pt-2 border-t border-current/10 flex items-center justify-between text-xs font-mono tabular-nums">
+                    <div className="pt-2 border-t border-current/10 flex flex-col items-start gap-1 w-full min-w-0 text-xs tabular-nums">
                       <span>
                         {c?.totalNetEur !== null && c?.totalNetEur !== undefined
                           ? `${c.totalNetEur.toLocaleString('de-DE')} €`
                           : 'UNKNOWN €'}
                       </span>
-                      <span>{scen?.overallTechnicalStatus ?? 'UNKNOWN'}</span>
+                      <span className="max-w-full break-words text-[11px] leading-snug">{scen?.overallTechnicalStatus==='EXPERT_REVIEW_REQUIRED'?'Fachprüfung erforderlich':scen?.overallTechnicalStatus==='CONDITIONALLY_POSSIBLE'?'Bedingt möglich':scen?.overallTechnicalStatus==='EXCLUDED'?'Ausgeschlossen':scen?.overallTechnicalStatus==='PASSED'?'Prüfung bestanden':'UNKNOWN'}</span>
                     </div>
                   </button>
                 );
