@@ -1,3 +1,4 @@
+import {resolveBuildingSelection} from '../lib/workspaceSelection';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createDemoSeed } from '../data/demoSeed';
 import type {
@@ -142,18 +143,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [state.projects, state.activeProjectId]
   );
 
-  const activeBuilding = useMemo(
-    () =>
-      activeProject?.buildings.find((b) => b.id === state.activeBuildingId) ??
-      activeProject?.buildings[0],
-    [activeProject, state.activeBuildingId]
-  );
-
-  const activeComponent = useMemo(
-    () =>
-      activeProject?.components.find((c) => c.id === state.activeComponentId && c.buildingId === activeBuilding?.id) ??
-      activeProject?.components.find(c => c.buildingId === activeBuilding?.id),
-    [activeProject, activeBuilding, state.activeComponentId]
+  const {building:activeBuilding,component:activeComponent}=useMemo(
+    ()=>resolveBuildingSelection(activeProject,state.activeBuildingId,state.activeComponentId),
+    [activeProject,state.activeBuildingId,state.activeComponentId]
   );
 
   const createAudit = useCallback(
@@ -182,9 +174,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setState((prev) => {
       const proj = prev.projects.find((p) => p.id === projectId);
       if(!proj)return prev;
-      const nextBldgId = proj.buildings.find(b=>b.id===buildingId)?.id ?? proj.buildings[0]?.id ?? '';
-      const candidates=proj.components.filter(c=>c.buildingId===nextBldgId&&c.projectId===proj.id);
-      const nextCompId = candidates.find(c=>c.id===componentId)?.id ?? candidates[0]?.id ?? '';
+      const selected=resolveBuildingSelection(proj,buildingId,componentId);
+      const nextBldgId=selected.building?.id??'';
+      const nextCompId=selected.component?.id??'';
       return {
         ...prev,
         activeProjectId: projectId,
