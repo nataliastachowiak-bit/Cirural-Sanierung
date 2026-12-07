@@ -1,0 +1,40 @@
+name: ResourceLoop - Live Pilot QA
+on:
+  workflow_dispatch:
+  push:
+    branches: [pilot/ihk-protected]
+    paths:
+      - '.github/workflows/pilot-online-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: resourceloop-live-pilot-exclusive
+  cancel-in-progress: false
+jobs:
+  online:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PILOT_QA_PASSWORD: ${{ secrets.PILOT_QA_PASSWORD }}
+      PILOT_QA_RESET_ALLOWED: ${{ vars.PILOT_QA_RESET_ALLOWED }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check protected configuration
+        run: |
+          test -n "$PILOT_QA_PASSWORD" || { echo "::error::Set Actions secret PILOT_QA_PASSWORD"; exit 1; }
+          test "$PILOT_QA_RESET_ALLOWED" = true || { echo "::error::Set Actions variable PILOT_QA_RESET_ALLOWED=true during an exclusive QA window"; exit 1; }
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Live acceptance
+        run: node tests/qa-pilot-online.mjs
+      - name: Upload synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-online-evidence
+          path: qa-online-evidence/
+          if-no-files-found: ignore
+          retention-days: 30
