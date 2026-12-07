@@ -1,3 +1,4 @@
+import {request} from 'node:http';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
@@ -14,9 +15,13 @@ try{
  let ready=false;
  for(let i=0;i<60;i++){if(server.exitCode!==null)throw Error('Server exited');try{ready=(await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).ok;if(ready)break;}catch{}await sleep(500);}
  assert.ok(ready);
+ // Use raw HTTP: fetch may normalize forbidden browser headers, notably Host.
  for(const headers of ([{'Host':'example.invalid'},{'Origin':'https://example.invalid'},{'Origin':'null'},{'Sec-Fetch-Site':'cross-site'}] as Record<string,string>[])){
-  const rejected=await fetch(base+'/api/workspace',{headers,signal:AbortSignal.timeout(6000)});
-  assert.equal(rejected.status,403,'Untrusted request must be denied');
+  const status=await new Promise<number>((resolve,reject)=>{
+   const req=request(base+'/api/workspace',{headers,timeout:6000},res=>{res.resume();res.on('end',()=>resolve(res.statusCode??0));});
+   req.on('error',reject);req.on('timeout',()=>req.destroy(Error('HTTP timeout')));req.end();
+  });
+  assert.equal(status,403,'Untrusted request must be denied: '+Object.keys(headers).join(','));
  }
  const sameOrigin=await fetch(base+'/api/health',{headers:{Origin:base},signal:AbortSignal.timeout(6000)});
  assert.equal(sameOrigin.status,200);
