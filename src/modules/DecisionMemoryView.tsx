@@ -4,14 +4,15 @@ import { useWorkspace } from '../context/WorkspaceContext';
 import { TechnicalStatusLabel } from '../components/ui/TrustBadge';
 
 export const DecisionMemoryView: React.FC = () => {
-  const { state, activeProject, updateDecisionApproval } = useWorkspace();
+  const { state, activeProject, activeComponent, updateDecisionApproval } = useWorkspace();
   const [search, setSearch] = useState('');
+  const [allProjects,setAllProjects]=useState(false);
   const [compareIds, setCompareIds] = useState<[string, string]>(['', '']);
   const [approvalComment, setApprovalComment] = useState('');
 
   const allDecisions = useMemo(() => {
-    const list = state.projects.flatMap((p) =>
-      p.decisions.map((d) => ({
+    const list = state.projects.filter(p=>allProjects||p.id===activeProject?.id).flatMap((p) =>
+      p.decisions.filter(d=>d.projectId===p.id&&(allProjects||d.componentId===activeComponent?.id)).map((d) => ({
         project: p,
         component: p.components.find((c) => c.id === d.componentId),
         decision: d,
@@ -26,7 +27,7 @@ export const DecisionMemoryView: React.FC = () => {
         item.decision.humanDecisionRationale.toLowerCase().includes(q) ||
         (item.component?.name.toLowerCase().includes(q) ?? false)
     );
-  }, [state.projects, search]);
+  }, [state.projects, search,allProjects,activeProject,activeComponent]);
 
   const compareA = allDecisions.find((d) => d.decision.id === compareIds[0]);
   const compareB = allDecisions.find((d) => d.decision.id === compareIds[1]);
@@ -37,7 +38,7 @@ export const DecisionMemoryView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-semibold text-[#101714]">07 · Decision Memory</h1>
           <p className="text-sm text-[#6E8276] mt-1">
-            Unveränderbares, versioniertes Entscheidungsjournal. Ähnliche Referenzfälle dienen nur als Orientierung und ersetzen keine objektbezogene Prüfung.
+            Versioniertes lokales Entscheidungsjournal; kein manipulationssicheres Archiv. Ähnliche Referenzfälle dienen nur als Orientierung und ersetzen keine objektbezogene Prüfung.
           </p>
         </div>
 
@@ -53,6 +54,7 @@ export const DecisionMemoryView: React.FC = () => {
         </div>
       </div>
 
+      <label className="text-xs flex gap-2"><input type="checkbox" checked={allProjects} onChange={e=>{setAllProjects(e.target.checked);setCompareIds(['','']);setApprovalComment('');}}/>Alle Projekte als Referenz anzeigen</label>
       {/* Version Comparison Selector */}
       {allDecisions.length >= 2 && (
         <section className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-4 text-xs">
@@ -176,7 +178,7 @@ export const DecisionMemoryView: React.FC = () => {
               </div>
 
               {/* Approval Controls for active project */}
-              {activeProject?.id === project.id && (
+              {activeProject?.id === project.id && activeComponent?.id===decision.componentId && (
                 <div className="pt-3 border-t border-[#101714]/10 flex flex-wrap items-center justify-between gap-3">
                   <input
                     type="text"
@@ -188,18 +190,19 @@ export const DecisionMemoryView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      disabled={!approvalComment.trim()}
                       onClick={() =>
                         updateDecisionApproval(
                           project.id,
                           decision.id,
                           'APPROVED',
-                          approvalComment || 'Fachlich geprüft und freigegeben.'
+                          approvalComment.trim()
                         )
                       }
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#063D2F] text-white font-medium hover:bg-[#101714]"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Freigeben</span>
+                      <span>Demo-Prüfstatus bestätigen</span>
                     </button>
                     <button
                       type="button"
@@ -208,7 +211,7 @@ export const DecisionMemoryView: React.FC = () => {
                           project.id,
                           decision.id,
                           'REJECTED',
-                          approvalComment || 'Nachbesserung der Nachweise erforderlich.'
+                          approvalComment.trim()
                         )
                       }
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#B91C1C]/40 text-[#B91C1C] font-medium hover:bg-[#FEF2F2]"
