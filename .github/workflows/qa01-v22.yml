@@ -48,6 +48,19 @@ jobs:
       - name: QA-09 workspace HTTP revision tests
         run: npx --no-install tsx tests/qa09-workspace-smoke.ts
 
+      - name: Dependency audit evidence
+        run: |
+          mkdir -p qa09-security-evidence
+          npm audit --json > qa09-security-evidence/npm-audit-all.json || true
+          npm audit --omit=dev --json > qa09-security-evidence/npm-audit-production.json || true
+          node -e "const fs=require('fs'); for(const name of ['all','production']){const a=JSON.parse(fs.readFileSync('qa09-security-evidence/npm-audit-'+name+'.json')); if(a.error||!a.metadata?.vulnerabilities)throw Error('Audit unavailable: '+name); console.log(name,JSON.stringify(a.metadata.vulnerabilities)); for(const [pkg,v] of Object.entries(a.vulnerabilities||{}))console.log(pkg,v.severity,JSON.stringify(v.fixAvailable));}"
+      - name: Upload dependency audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa09-security-evidence
+          path: qa09-security-evidence/
+          retention-days: 30
       - name: Install browser test runner
         run: |
           npm install --no-save --package-lock=false playwright@1.58.2
