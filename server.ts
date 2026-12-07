@@ -1,3 +1,5 @@
+import {createPilotSeed} from './src/data/pilotSeed';
+import {randomUUID} from 'node:crypto';
 import {CopilotContextSchema} from './src/lib/aiPrivacy';
 import {createBackup,listBackups,restoreBackup,saveAtomic} from './src/lib/workspaceBackup';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -151,12 +153,33 @@ async function startServer() {
     next();
   });
   app.use(express.json({ limit: '16mb' }));
+  if(PILOT){
+    const seed=createPilotSeed('X');
+    if(!validateWorkspace(seed))throw Error('Invalid pilot seed');
+    saveAtomic(WORKSPACE_FILE,JSON.stringify({...seed,pilotResetId:randomUUID()},null,2));
+    app.post('/api/pilot/reset',(req,res)=>{
+      if(req.body?.confirm!==true||!['X','Y'].includes(req.body?.caseId))return res.status(400).json({error:'Explicit confirmation and X/Y required'});
+      const expected=req.get('X-Workspace-Revision');
+      if(!expected)return res.status(428).json({error:'Revision required'});
+      const current=createHash('sha256').update(fs.readFileSync(WORKSPACE_FILE)).digest('hex');
+      if(expected!==current)return res.status(409).json({error:'Revision conflict'});
+      const next=createPilotSeed(req.body.caseId);
+      if(!validateWorkspace(next))return res.status(500).json({error:'Invalid pilot seed'});
+      const raw=JSON.stringify({...next,pilotResetId:randomUUID()},null,2);
+      saveAtomic(WORKSPACE_FILE,raw);
+      fs.rmSync(BACKUP_DIR,{recursive:true,force:true});
+      return res.json({ok:true,revision:createHash('sha256').update(raw).digest('hex')});
+    });
+    app.use('/api/workspace/backups',(_req,res)=>res.json({backups:[]}));
+    app.use('/api/workspace/restore',(_req,res)=>res.status(403).json({error:'Restore disabled in pilot'}));
+  }
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const hasGemini = Boolean(getAiClient());
     res.json({
       ok: true,
-      geminiConfigured: hasGemini,
+      pilotMode:PILOT,
+      geminiConfigured: PILOT?false:hasGemini,
       externalAiEnabled: process.env.RESOURCELOOP_EXTERNAL_AI==='enabled',
       persistenceMode: 'LOCAL_SERVER_AND_BROWSER',
       timestamp: new Date().toISOString(),
@@ -183,6 +206,7 @@ async function startServer() {
   app.put('/api/workspace', (req: Request, res: Response) => {
     try {
       const body = req.body;
+      if (PILOT && (!Array.isArray(body?.projects)||body.projects.some((p:{isDemo?:boolean})=>p?.isDemo!==true)))return res.status(400).json({error:'Synthetic DEMO projects only'});
       if (!validateWorkspace(body)) {
         res.status(400).json({ error: 'Invalid workspace payload' });
         return;
@@ -193,7 +217,7 @@ async function startServer() {
       const current=fs.existsSync(WORKSPACE_FILE)?createHash('sha256').update(fs.readFileSync(WORKSPACE_FILE)).digest('hex'):'EMPTY';
       if(expected!==current){res.status(409).json({error:'Workspace revision conflict'});return;}
       const serialized=JSON.stringify(body,null,2);
-      if(fs.existsSync(WORKSPACE_FILE)&&current!==createHash('sha256').update(serialized).digest('hex'))createBackup(BACKUP_DIR,fs.readFileSync(WORKSPACE_FILE,'utf8'));
+      if(!PILOT&&fs.existsSync(WORKSPACE_FILE)&&current!==createHash('sha256').update(serialized).digest('hex'))createBackup(BACKUP_DIR,fs.readFileSync(WORKSPACE_FILE,'utf8'));
       saveAtomic(WORKSPACE_FILE,serialized);
       res.json({ ok: true, savedAt: new Date().toISOString(), revision:createHash('sha256').update(serialized).digest('hex') });
     } catch (error) {
