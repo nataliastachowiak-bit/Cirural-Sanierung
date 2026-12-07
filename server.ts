@@ -1,3 +1,4 @@
+import {createBackup,listBackups,restoreBackup,saveAtomic} from './src/lib/workspaceBackup';
 import {createHash} from 'node:crypto';
 import {validateWorkspace} from './src/lib/workspaceValidation';
 import { fetchConstructionIndexTable } from './src/lib/genesisClient';
@@ -17,6 +18,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.RESOURCELOOP_DATA_DIR ? path.resolve(process.env.RESOURCELOOP_DATA_DIR) : path.resolve(__dirname, 'data');
 const WORKSPACE_FILE = path.resolve(DATA_DIR, 'workspace.json');
+const BACKUP_DIR=path.join(DATA_DIR,'backups');
 
 function ensureWorkspaceDir() {
   if (!WORKSPACE_FILE.startsWith(DATA_DIR + path.sep)) {
@@ -160,12 +162,27 @@ async function startServer() {
       const current=fs.existsSync(WORKSPACE_FILE)?createHash('sha256').update(fs.readFileSync(WORKSPACE_FILE)).digest('hex'):'EMPTY';
       if(expected!==current){res.status(409).json({error:'Workspace revision conflict'});return;}
       const serialized=JSON.stringify(body,null,2);
-      const temp=WORKSPACE_FILE+'.tmp';
-      try {fs.writeFileSync(temp, serialized, {encoding:'utf-8',mode:0o600});fs.renameSync(temp,WORKSPACE_FILE);} finally {if(fs.existsSync(temp))fs.unlinkSync(temp);}
+      if(fs.existsSync(WORKSPACE_FILE)&&current!==createHash('sha256').update(serialized).digest('hex'))createBackup(BACKUP_DIR,fs.readFileSync(WORKSPACE_FILE,'utf8'));
+      saveAtomic(WORKSPACE_FILE,serialized);
       res.json({ ok: true, savedAt: new Date().toISOString(), revision:createHash('sha256').update(serialized).digest('hex') });
     } catch (error) {
       res.status(500).json({ error: 'Workspace save failed' });
     }
+  });
+
+  app.get('/api/workspace/backups',(_req,res)=>{
+    try{res.json({backups:listBackups(BACKUP_DIR)});}catch{res.status(500).json({error:'Backup listing failed'});}
+  });
+  app.post('/api/workspace/restore',(req,res)=>{
+    const expected=req.header('X-Workspace-Revision');
+    if(!expected){res.status(428).json({error:'Workspace revision required'});return;}
+    if(req.body?.confirm!==true||typeof req.body?.id!=='string'){res.status(400).json({error:'Explicit restore confirmation and backup ID required'});return;}
+    try{
+      ensureWorkspaceDir();
+      const result=restoreBackup(BACKUP_DIR,WORKSPACE_FILE,req.body.id,expected);
+      if(result.conflict){res.status(409).json({error:'Workspace revision conflict'});return;}
+      res.json({ok:true,revision:result.revision});
+    }catch{res.status(400).json({error:'Restore rejected; backup or current workspace invalid'});}
   });
 
   // GeoData Adapter: OpenStreetMap Nominatim Geocoder
