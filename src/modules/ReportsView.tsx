@@ -1,3 +1,4 @@
+import {withProjectFacadeProofGate} from '../lib/facadeProofGate';
 import {serializeProfessionalWorkbook} from '../lib/professionalWorkbook';
 import { appendBuildingSheets } from '../lib/buildingReport';
 import { csvRows, componentDecisions } from '../lib/reportSafety';
@@ -13,7 +14,8 @@ import {
 } from '../engine/calculations';
 
 export const ReportsView: React.FC = () => {
-  const { state, activeProject, activeBuilding, activeComponent, addReportArtifact } = useWorkspace();
+  const { state, activeProject:rawProject, activeBuilding, activeComponent, addReportArtifact } = useWorkspace();
+  const activeProject=useMemo(()=>rawProject?withProjectFacadeProofGate(rawProject):null,[rawProject]);
 
   const quantities = useMemo(
     () => (activeComponent ? calculateComponentQuantities(activeComponent) : null),
