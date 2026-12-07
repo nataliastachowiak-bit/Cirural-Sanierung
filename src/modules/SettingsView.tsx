@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useState} from 'react';
 import { RefreshCw, Shield } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { RoadmapStatusLabel } from '../components/ui/TrustBadge';
@@ -146,6 +146,7 @@ export const SettingsView: React.FC = () => {
         </section>
       </div>
 
+      <BackupControlCenter/>
       {/* Product Validation Framework (Section 25 — without invented uplift claims) */}
       <section className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-3 text-xs">
         <h2 className="text-sm font-semibold text-[#101714]">
@@ -204,3 +205,13 @@ export const SettingsView: React.FC = () => {
     </div>
   );
 };
+
+type BackupEntry={id:string;createdAt:string|null;sha256:string|null;integrity:string};
+function BackupControlCenter(){
+ const {syncStatus,restoreWorkspaceBackup}=useWorkspace();
+ const [items,setItems]=useState<BackupEntry[]>([]);
+ const [busy,setBusy]=useState(false);
+ const [message,setMessage]=useState('');
+ const load=async()=>{setBusy(true);try{const res=await fetch('/api/workspace/backups',{cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();setItems(data.backups);setMessage(data.backups.length?'Sicherungen geladen.':'Noch keine vorherigen Speicherstände.');}catch{setMessage('Sicherungen konnten nicht geladen werden.');}finally{setBusy(false);}};
+ return <section className="bg-white border rounded-md p-5 space-y-3 text-xs"><h2 className="text-sm font-semibold text-[#063D2F]">Backup Control Center</h2><p>Lokale, unverschlüsselte Workspace-Sicherungen. Kein Ersatz für externes Backup. Wiederherstellung betrifft sämtliche Projekte.</p><button disabled={busy} onClick={load} className="border rounded px-3 py-2">Sicherungen prüfen und laden</button><p role="status">{message}</p><div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>Stand</th><th>Integrität (SHA-256)</th><th>Aktion</th></tr></thead><tbody>{items.map(b=><tr key={b.id} className="border-t"><td className="p-2">{b.createdAt??'UNKNOWN'}</td><td className="p-2">{b.integrity}<div className="font-mono break-all">{b.sha256??'UNKNOWN'}</div></td><td className="p-2"><button disabled={busy||syncStatus!=='SAVED_LOCAL'||b.integrity!=='VERIFIED'} className="border rounded p-2 disabled:opacity-40" onClick={async()=>{setBusy(true);try{await restoreWorkspaceBackup(b.id);await load();}catch(e){setMessage(e instanceof Error?e.message:'Restore fehlgeschlagen');}finally{setBusy(false);}}}>Wiederherstellen</button></td></tr>)}</tbody></table></div></section>;
+}
