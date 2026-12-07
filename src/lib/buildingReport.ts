@@ -1,3 +1,4 @@
+import {withProjectFacadeProofGate} from './facadeProofGate';
 import {applyWorkbookLayout} from './workbookLayout';
 import * as XLSX from 'xlsx';
 import type {Project,Building} from '../types/resourceloop';
@@ -9,6 +10,7 @@ import {componentDecisions} from './reportSafety';
 const v=(x:unknown):string|number=>typeof x==='number'&&Number.isFinite(x)?x:typeof x==='string'&&x.trim()?x:'UNKNOWN';
 export function buildingReport(project:Project,building:Building){
  if(building.projectId!==project.id||!project.buildings.some(b=>b.id===building.id))throw Error('Invalid building scope');
+ project=withProjectFacadeProofGate(project);
  const components=project.components.filter(c=>c.projectId===project.id&&c.buildingId===building.id);
  const plans=Object.fromEntries(Object.entries(building.scenarioPlans??{}).map(([k,p])=>[k,p.selection]));
  const bases=Object.fromEntries(Object.entries(building.scenarioPlans??{}).map(([k,p])=>[k,p.basis??emptyBasis]));
