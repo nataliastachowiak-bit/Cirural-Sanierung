@@ -47,3 +47,17 @@ jobs:
 
       - name: QA-09 workspace HTTP revision tests
         run: npx --no-install tsx tests/qa09-workspace-smoke.ts
+
+      - name: Install browser test runner
+        run: |
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: QA-09 MVP browser workflow
+        run: node tests/qa09-mvp-browser.mjs
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa09-browser-evidence
+          path: qa09-browser-evidence/
+          retention-days: 30
