@@ -1,6 +1,8 @@
 import {CopilotContextSchema} from './src/lib/aiPrivacy';
 import {createBackup,listBackups,restoreBackup,saveAtomic} from './src/lib/workspaceBackup';
-import {createHash} from 'node:crypto';
+import {createHash,timingSafeEqual} from 'node:crypto';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {validateWorkspace} from './src/lib/workspaceValidation';
 import { fetchConstructionIndexTable } from './src/lib/genesisClient';
 import { validateScanResponse, validateDocumentResponse } from './src/lib/aiResponseValidation';
@@ -17,7 +19,11 @@ import { z } from 'zod';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = process.env.RESOURCELOOP_DATA_DIR ? path.resolve(process.env.RESOURCELOOP_DATA_DIR) : path.resolve(__dirname, 'data');
+const PILOT=process.env.RESOURCELOOP_PILOT==='enabled';
+const pilotOrigin=PILOT?new URL(process.env.RESOURCELOOP_PILOT_ORIGIN??'https://invalid.invalid'):null;
+const pilotHash=process.env.RESOURCELOOP_PILOT_PASSWORD_SHA256??'';
+if(PILOT&&(!/^[a-f0-9]{64}$/.test(pilotHash)||pilotOrigin?.protocol!=='https:'||pilotOrigin.hostname==='invalid.invalid'||pilotOrigin.origin!==process.env.RESOURCELOOP_PILOT_ORIGIN||process.env.NODE_ENV!=='production'||process.env.RESOURCELOOP_EXTERNAL_AI==='enabled'))throw new Error('Pilot configuration invalid; refusing startup');
+const DATA_DIR = PILOT ? mkdtempSync(path.join(tmpdir(),'resourceloop-pilot-')) : process.env.RESOURCELOOP_DATA_DIR ? path.resolve(process.env.RESOURCELOOP_DATA_DIR) : path.resolve(__dirname, 'data');
 const WORKSPACE_FILE = path.resolve(DATA_DIR, 'workspace.json');
 const BACKUP_DIR=path.join(DATA_DIR,'backups');
 
@@ -110,9 +116,32 @@ const CopilotSchema = z.object({
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  if(PILOT){
+    app.use((req,res,next)=>{
+      res.setHeader('Cache-Control','private, no-store');
+      res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.setHeader('X-Frame-Options','DENY');
+      res.setHeader('Referrer-Policy','no-referrer');
+      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
+      res.setHeader('Vary','Authorization');
+      if(req.path==='/health'&&(req.method==='GET'||req.method==='HEAD')){res.status(200).send('OK');return;}
+      if(req.get('host')?.toLowerCase()!==pilotOrigin!.host||req.get('x-forwarded-proto')!=='https'){res.status(403).send('Invalid pilot host');return;}
+      const auth=req.get('authorization')??'';
+      const decoded=auth.startsWith('Basic ')?Buffer.from(auth.slice(6),'base64').toString('utf8'):'';
+      const idx=decoded.indexOf(':');
+      const valid=idx>=0&&decoded.slice(0,idx)==='pilot'&&timingSafeEqual(createHash('sha256').update(decoded.slice(idx+1)).digest(),Buffer.from(pilotHash,'hex'));
+      if(!valid){res.setHeader('WWW-Authenticate','Basic realm="ResourceLoop pilot", charset="UTF-8"');res.status(401).send('Protected synthetic-data pilot');return;}
+      const origin=req.get('origin');
+      if((origin!==undefined&&origin!==pilotOrigin!.origin)||req.get('sec-fetch-site')==='cross-site'||(!['GET','HEAD','OPTIONS'].includes(req.method)&&origin!==pilotOrigin!.origin)){res.status(403).send('Origin not allowed');return;}
+      if(/^\/api\/(ai|geo|cost)(\/|$)/.test(req.path)){res.status(503).json({status:'UNKNOWN',error:'External providers disabled in closed pilot'});return;}
+      next();
+    });
+  }
   app.use('/api', (_req,res,next)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');next();});
   // Local demonstrator only: deny unexpected Host and browser origins before reading request bodies.
   app.use('/api', (req,res,next)=>{
+    if(PILOT){next();return;}
     const allowedHosts=new Set(['localhost:'+PORT,'127.0.0.1:'+PORT,'[::1]:'+PORT]);
     const host=req.get('host')?.toLowerCase()??'';
     if(!allowedHosts.has(host)){res.status(403).json({error:'Host not allowed'});return;}
@@ -690,7 +719,7 @@ VERBINDLICHE REGELN:
     });
   }
 
-  app.listen(PORT, '127.0.0.1', () => {
+  app.listen(PORT, PILOT?'0.0.0.0':'127.0.0.1', () => {
     console.log(`ResourceLoop AI Server listening on http://localhost:${PORT}`);
   });
 }
