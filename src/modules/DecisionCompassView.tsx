@@ -182,12 +182,12 @@ export const DecisionCompassView: React.FC = () => {
 
   const saveDecisionSnapshot = () => {
     if (!humanRationale.trim()) return;
-    const nextVersion =
-      activeProject.decisions.filter((d) => d.componentId === activeComponent.id).length + 1;
+    const previous=activeProject.decisions.filter(d=>d.projectId===activeProject.id&&d.componentId===activeComponent.id).sort((a,b)=>b.version-a.version)[0];
+    const nextVersion=(previous?.version??0)+1;
     const snap: DecisionSnapshot = {
       id: `dec-${Date.now()}`,
       version: nextVersion,
-      parentSnapshotId: activeProject.decisions[0]?.id,
+      parentSnapshotId: previous?.id,
       projectId: activeProject.id,
       componentId: activeComponent.id,
       decisionDate: new Date().toISOString(),
@@ -233,7 +233,7 @@ export const DecisionCompassView: React.FC = () => {
     };
     addDecisionSnapshot(activeProject.id, snap);
     setHumanRationale('');
-    setSnapshotSavedMsg(`Entscheidungs-Snapshot v${nextVersion} unveränderbar im Decision Memory gespeichert.`);
+    setSnapshotSavedMsg(`Entscheidungs-Snapshot v${nextVersion} im Decision Memory zur Prüfung gespeichert.`);
   };
 
   return (
