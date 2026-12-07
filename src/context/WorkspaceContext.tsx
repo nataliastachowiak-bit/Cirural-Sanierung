@@ -617,13 +617,17 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       comment: string
     ) => {
       const now = new Date().toISOString();
-      setState((prev) => ({
+      if(!comment.trim())return;
+      setState((prev) => {
+        const project=prev.projects.find(p=>p.id===projectId);
+        if(!project||!project.isDemo||!project.decisions.some(d=>d.id===snapshotId&&d.projectId===projectId))return prev;
+        return ({
         ...prev,
         projects: prev.projects.map((p) =>
           p.id === projectId
             ? {
                 ...p,
-                status: status === 'APPROVED' ? 'DECIDED' : p.status,
+                status: p.status,
                 decisions: p.decisions.map((d) =>
                   d.id === snapshotId
                     ? {
@@ -659,7 +663,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           role: prev.currentUser.role,
           details: `Freigabe auf ${status} aktualisiert (${comment}).`,
         }),
-      }));
+      });});
     },
     [createAudit]
   );
