@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Check, ShieldCheck } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { facadeProofGaps } from '../lib/facadeProofGate';
 import { evaluateProjectDataQuality } from '../engine/calculations';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
 
@@ -76,6 +77,15 @@ export const DataTrustCenterView: React.FC = () => {
         ))}
       </section>
 
+      <section className="bg-white border border-[#C6A45A] rounded-md p-5 space-y-3 text-xs" data-testid="facade-proof-gaps">
+        <h2 className="font-semibold text-sm text-[#063D2F]">Automatische Fassaden-Nachweisprüfung (GT-06)</h2>
+        <p>Interner Prüfkatalog, keine Fachfreigabe. Fehlende oder nicht belegte Nachweise sperren die abschließende Bewertung.</p>
+        {activeProject.components.filter(c=>c.category==='FACADE_ELEMENT').map(c=>{
+          const scenarios=activeProject.scenarios.filter(s=>s.componentId===c.id);
+          const gaps=[...new Map((scenarios.length?scenarios.flatMap(s=>facadeProofGaps(c,s)):facadeProofGaps(c)).map(g=>[g.key,g])).values()];
+          return <article key={c.id} className="border rounded p-3"><strong>{c.name}</strong>{gaps.length?<><p className="font-semibold text-[#9A5B13]">STOP · {gaps.length} kritische Nachweise offen</p><ul>{gaps.map(g=><li key={g.key}>{g.title} · UNKNOWN</li>)}</ul></>:<p>Prüfkatalog dokumentiert; keine automatische Fachfreigabe.</p>}</article>;
+        })}
+      </section>
       {/* Status Taxonomy Legend & Counts */}
       <section className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-3 text-xs">
         <h2 className="text-sm font-semibold text-[#101714] flex items-center gap-2">
