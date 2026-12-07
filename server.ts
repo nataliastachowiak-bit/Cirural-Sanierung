@@ -15,7 +15,7 @@ import { z } from 'zod';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = path.resolve(__dirname, 'data');
+const DATA_DIR = process.env.RESOURCELOOP_DATA_DIR ? path.resolve(process.env.RESOURCELOOP_DATA_DIR) : path.resolve(__dirname, 'data');
 const WORKSPACE_FILE = path.resolve(DATA_DIR, 'workspace.json');
 
 function ensureWorkspaceDir() {
