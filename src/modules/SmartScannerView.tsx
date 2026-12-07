@@ -1,3 +1,4 @@
+import {confirmExternalAi} from '../lib/aiPrivacy';
 import { scannerChecks } from '../lib/scannerChecks';
 import React, { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
@@ -165,9 +166,10 @@ export const SmartScannerView: React.FC = () => {
       if (photos.some(p=>!['image/jpeg','image/png','image/webp','application/pdf'].includes(p.mimeType))) {
         setScanError('Nur JPEG, PNG, WebP und PDF sind zulässig.'); return;
       }
+      if(!confirmExternalAi("Ausgewählte Fotos/Dateien, Nutzerhinweis und gegebenenfalls QR-Code werden übertragen."))return;
       const res = await fetch('/api/ai/scan', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-External-AI-Consent':'confirmed' },
         body: JSON.stringify({
           language,
           images: photos.map(p=>({imageBase64:p.dataUrl,mimeType:p.mimeType})),
@@ -402,10 +404,11 @@ export const SmartScannerView: React.FC = () => {
           : 'image/jpeg';
       }
 
+      if(!confirmExternalAi("Ausgewählter Dokumentinhalt wird übertragen."))return;
       const res = await fetch('/api/ai/document-extract', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'application/json', 'X-External-AI-Consent':'confirmed' },
+        body: JSON.stringify({...payload,fileName:'Dokument'}),
       });
       const data = await res.json();
       if (!res.ok) {
