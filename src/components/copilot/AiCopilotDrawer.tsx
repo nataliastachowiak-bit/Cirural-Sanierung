@@ -1,7 +1,8 @@
+import {confirmExternalAi} from '../../lib/aiPrivacy';
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Plus, Send, X } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { calculateComponentQuantities, calculateScenarioCosts, evaluateProjectDataQuality } from '../../engine/calculations';
+import { calculateScenarioCosts } from '../../engine/calculations';
 
 interface CopilotStructuredReply {
   answer: string;
@@ -47,63 +48,21 @@ export const AiCopilotDrawer: React.FC = () => {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [taskCreatedBanner, setTaskCreatedBanner] = useState<string | null>(null);
 
-  const authorizedContext = useMemo(() => {
-    if (!activeProject) return {};
-    const qty = activeComponent ? calculateComponentQuantities(activeComponent) : null;
-    const dq = evaluateProjectDataQuality(activeProject);
-    const scenarios = activeProject.scenarios
-      .filter((s) => !activeComponent || s.componentId === activeComponent.id)
-      .map((s) => ({
-        strategy: s.strategyCode,
-        name: s.name,
-        technicalStatus: s.overallTechnicalStatus,
-        cost: calculateScenarioCosts(s),
-        environmental: s.environmentalImpact,
-        missingData: s.missingDataSummary,
-        requiredTests: s.requiredTests,
-      }));
-
-    return {
-      project: {
-        id: activeProject.id,
-        name: activeProject.name,
-        isDemo: activeProject.isDemo,
-        status: activeProject.status,
-      },
-      building: activeBuilding
-        ? {
-            name: activeBuilding.name,
-            address: activeBuilding.location,
-            constructionYear: activeBuilding.profile.constructionYear,
-            buildingType: activeBuilding.profile.buildingType,
-            pollutantHints: activeBuilding.profile.potentialPollutantHints,
-            climateRisks: activeBuilding.climateRisks.map((r) => ({
-              label: r.label,
-              hazardClass: r.hazardClass,
-              availabilityStatus: r.availabilityStatus,
-            })),
-          }
-        : null,
-      component: activeComponent
-        ? {
-            name: activeComponent.name,
-            category: activeComponent.category,
-            dimensions: activeComponent.dimensions,
-            quantities: qty,
-            openInspectionRequirements: activeComponent.openInspectionRequirements,
-            conditionNote: activeComponent.conditionNote,
-          }
-        : null,
-      dataQuality: dq,
-      scenarios,
-    };
-  }, [activeProject, activeBuilding, activeComponent]);
+  const authorizedContext=useMemo(()=>{
+    if(!activeProject)return {};
+    const scenarios=activeComponent?activeProject.scenarios.filter(s=>s.projectId===activeProject.id&&s.componentId===activeComponent.id).slice(0,12).map(s=>{
+      const c=calculateScenarioCosts(s);
+      return {strategy:s.strategyCode,technicalStatus:s.overallTechnicalStatus,netEur:c.totalNetEur,completeness:c.completenessPct,ghgKg:s.environmentalImpact.ghgEmissionsKgCo2e??null,preservedKg:s.environmentalImpact.preservedMaterialKg??null};
+    }):[];
+    return {isDemo:activeProject.isDemo,constructionYear:activeBuilding?.profile.constructionYear??null,componentCategory:activeComponent?.category,scenarios};
+  },[activeProject,activeBuilding,activeComponent]);
 
   if (!copilotOpen) return null;
 
   const sendQuestion = async (questionText: string) => {
     const trimmed = questionText.trim();
     if (!trimmed || loading) return;
+    if(!confirmExternalAi('Die aktuelle Frage und reduzierte Kennzahlen des aktiven Bauteils werden übertragen. Kein bisheriger Chatverlauf, keine Projektadresse und keine Dokumente.'))return;
 
     setError(null);
     setTaskCreatedBanner(null);
@@ -116,12 +75,12 @@ export const AiCopilotDrawer: React.FC = () => {
     try {
       const res = await fetch('/api/ai/copilot', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json','X-External-AI-Consent':'confirmed' },
         body: JSON.stringify({
           language,
           question: trimmed,
           projectContext: authorizedContext,
-          history: nextTurns.map((t) => ({ role: t.role, content: t.text })),
+          history: [],
         }),
       });
 
@@ -158,7 +117,7 @@ export const AiCopilotDrawer: React.FC = () => {
           action: 'AI_COPILOT_QUERY',
           actor: state.currentUser.name,
           role: state.currentUser.role,
-          details: `Copilot-Anfrage: "${trimmed.slice(0, 80)}"`,
+          details: 'Externe Copilot-Anfrage nach Übermittlungsbestätigung.',
         });
       }
     } catch (err) {
