@@ -90,6 +90,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [copilotOpen, setCopilotOpen] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<'SAVED_LOCAL' | 'SAVING' | 'ERROR'>('SAVED_LOCAL');
   const [hydratedFromServer, setHydratedFromServer] = useState(false);
+  const [pilotMode,setPilotMode]=useState(false);
+  const [pilotResetting,setPilotResetting]=useState(false);
 
   const revision=useRef<string|null>(null);
   const blocked=useRef(false);
@@ -103,6 +105,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     let mounted=true;
     (async()=>{
       try{
+        const health=await fetch('/api/health',{cache:'no-store'});
+        if(health.ok){const mode=await health.json();if(mounted)setPilotMode(mode.pilotMode===true);}
         const res=await fetch('/api/workspace',{cache:'no-store'});
         if(!res.ok&&res.status!==404)throw Error('Read failed');
         const data=await res.json();
@@ -682,10 +686,24 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
   }, []);
 
+  const resetPilotCase=async(caseId:'X'|'Y')=>{
+    if(pilotResetting||restoring.current||blocked.current||!revision.current||syncStatus!=='SAVED_LOCAL')return;
+    if(!window.confirm('Pilot '+caseId+' neu starten? Alle bisherigen Eingaben und Entscheidungen dieses Einzeltests werden gelöscht. Bitte Ergebnisse vorher exportieren.'))return;
+    restoring.current=true;blocked.current=true;++generation.current;setPilotResetting(true);
+    try{
+      await queue.current;
+      const response=await fetch('/api/pilot/reset',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Revision':revision.current!},body:JSON.stringify({confirm:true,caseId})});
+      if(!response.ok)throw Error('Reset failed');
+      localStorage.removeItem(LOCAL_STORAGE_KEY);sessionStorage.removeItem(LOCAL_STORAGE_KEY+'_draft');
+      window.location.reload();
+    }catch{setSyncStatus('ERROR');setSyncMessage('Pilot-Reset nicht bestätigt. Bitte Seite neu laden.');}
+    finally{restoring.current=false;setPilotResetting(false);}
+  };
   const resetDemoWorkspace = useCallback(() => {
+    if(pilotMode)return;
     if(!window.confirm('Workspace durch DEMO-Daten ersetzen? Bitte vorher eine Sicherung exportieren.'))return;
     setState(createDemoSeed());
-  }, []);
+  }, [pilotMode]);
 
   const value: WorkspaceContextValue = {
     state,
@@ -721,7 +739,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     restoreWorkspaceBackup,
   };
 
-  return <WorkspaceContext.Provider value={value}>{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{children}{restoring.current&&<div className="fixed inset-0 z-[9999] bg-white/80 flex items-center justify-center" role="status">Workspace wird wiederhergestellt…</div>}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={value}>{pilotMode&&<div className="flex flex-wrap items-center gap-3 p-3 border-b bg-[#F7F5EF] text-[#063D2F]"><strong>Geschützter IHK-Pilot · Nur synthetische Daten</strong><span>Moderierter Einzeltest · keine realen Daten eingeben.</span><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('X')}>Fall X neu starten</button><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('Y')}>Fall Y neu starten</button></div>}{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{children}{restoring.current&&<div className="fixed inset-0 z-[9999] bg-white/80 flex items-center justify-center" role="status">Workspace wird wiederhergestellt…</div>}</WorkspaceContext.Provider>;
 };
 
 export function useWorkspace() {
