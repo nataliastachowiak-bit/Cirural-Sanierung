@@ -66,7 +66,7 @@ try{
  const duplicate=page.locator('main button[title="Szenario duplizieren"]');
  const before=await duplicate.count();assert.ok(before>0,'Expected at least one DEMO scenario');
  await duplicate.first().click();
- await page.locator('main').getByText(/\(Kopie\)/).first().waitFor();
+ await page.locator('main table').getByText(/\(Kopie\)/).first().waitFor({state:'visible'});
  assert.equal(await duplicate.count(),before+1);
  await proof('scenario-duplicate');
  // Project creation, context switching and JSON export.
