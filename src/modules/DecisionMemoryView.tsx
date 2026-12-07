@@ -55,6 +55,7 @@ export const DecisionMemoryView: React.FC = () => {
       </div>
 
       <label className="text-xs flex gap-2"><input type="checkbox" checked={allProjects} onChange={e=>{setAllProjects(e.target.checked);setCompareIds(['','']);setApprovalComment('');}}/>Alle Projekte als Referenz anzeigen</label>
+      <p className="text-xs text-[#8C6413]">Prüfstatus nur als DEMO-Simulation; keine fachliche Bau- oder Sanierungsfreigabe. Reale Entscheidungen bleiben extern zu prüfen.</p>
       {/* Version Comparison Selector */}
       {allDecisions.length >= 2 && (
         <section className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-4 text-xs">
@@ -178,7 +179,7 @@ export const DecisionMemoryView: React.FC = () => {
               </div>
 
               {/* Approval Controls for active project */}
-              {activeProject?.id === project.id && activeComponent?.id===decision.componentId && (
+              {project.isDemo && activeProject?.id === project.id && activeComponent?.id===decision.componentId && (
                 <div className="pt-3 border-t border-[#101714]/10 flex flex-wrap items-center justify-between gap-3">
                   <input
                     type="text"
