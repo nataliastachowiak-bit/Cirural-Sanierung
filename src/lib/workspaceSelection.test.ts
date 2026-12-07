@@ -1,0 +1,20 @@
+import {describe,it,expect} from 'vitest';
+import {createDemoSeed} from '../data/demoSeed';
+import {resolveBuildingSelection} from './workspaceSelection';
+const seed=createDemoSeed().projects[0];
+const a={...seed.buildings[0],id:'a',projectId:seed.id};
+const b={...a,id:'b'};
+const empty={...a,id:'empty'};
+const ca={...seed.components[0],id:'ca',projectId:seed.id,buildingId:'a'};
+const cb={...ca,id:'cb',buildingId:'b'};
+const foreign={...ca,id:'foreign',buildingId:'b',projectId:'foreign'};
+const p={...seed,buildings:[a,b,empty],components:[ca,cb,foreign]};
+describe('QA-09 building selection',()=>{
+ it('selects requested building and its component',()=>expect(resolveBuildingSelection(p,'b','cb').component?.id).toBe('cb'));
+ it('rejects a component from another building',()=>expect(resolveBuildingSelection(p,'b','ca').component?.id).toBe('cb'));
+ it('rejects foreign project components',()=>expect(resolveBuildingSelection(p,'b','foreign').component?.id).toBe('cb'));
+ it('does not borrow a component for an empty building',()=>expect(resolveBuildingSelection(p,'empty','ca').component).toBeUndefined());
+ it('handles invalid building IDs using a scoped fallback',()=>expect(resolveBuildingSelection(p,'missing','cb').component?.id).toBe('ca'));
+ it('handles missing projects and empty building lists',()=>{expect(resolveBuildingSelection(undefined).component).toBeUndefined();expect(resolveBuildingSelection({...p,buildings:[]}).component).toBeUndefined();});
+ it('rejects foreign building ownership',()=>expect(resolveBuildingSelection({...p,buildings:[{...b,projectId:'foreign'},a]},'b','cb').building?.id).toBe('a'));
+});
