@@ -1,11 +1,12 @@
 import {describe,it,expect} from 'vitest';
+import {FACADE_PROOFS} from './facadeProofGate';
 import {createDemoSeed} from '../data/demoSeed';
 import {evaluateBuildingDecision,buildingLabels,emptyBasis} from './buildingDecision';
 import type {Project,Scenario,BuildingComparisonBasis,McdaWeights} from '../types/resourceloop';
 const seed=createDemoSeed().projects[0];
 const buildingId=seed.buildings[0].id;
 const c={...seed.components[0],id:'component',buildingId};
-const variants:Scenario[]=buildingLabels.map((name,i)=>({...seed.scenarios[0],id:'v'+i,name,projectId:seed.id,componentId:c.id,overallTechnicalStatus:'PASSED',technicalConstraints:[],costItems:[{id:'p',category:'MATERIAL',label:'Synthetic',quantity:1,unit:'Stk',unitPriceNetEur:100+100*i,status:'SOURCE_DATA'}],environmentalImpact:{...seed.scenarios[0].environmentalImpact,status:'SOURCE_DATA',preservedMaterialKg:100-10*i,expectedWasteKg:5+i,ghgEmissionsKgCo2e:50+10*i,systemBoundary:'A1-A3',functionalEquivalenceNote:'synthetic scope',serviceLifeYears:30}}));
+const variants:Scenario[]=buildingLabels.map((name,i)=>({...seed.scenarios[0],id:'v'+i,name,projectId:seed.id,componentId:c.id,overallTechnicalStatus:'PASSED',technicalConstraints:FACADE_PROOFS.map(p=>({id:'synthetic-'+p.key,domain:p.domain,title:p.title,status:'PASSED',rationale:'synthetic positive fixture only',requiredEvidence:'synthetic proof',verifiedByExpert:'synthetic reviewer',verifiedAt:'2026-12-07'})),costItems:[{id:'p',category:'MATERIAL',label:'Synthetic',quantity:1,unit:'Stk',unitPriceNetEur:100+100*i,status:'SOURCE_DATA'}],environmentalImpact:{...seed.scenarios[0].environmentalImpact,status:'SOURCE_DATA',preservedMaterialKg:100-10*i,expectedWasteKg:5+i,ghgEmissionsKgCo2e:50+10*i,systemBoundary:'A1-A3',functionalEquivalenceNote:'synthetic scope',serviceLifeYears:30}}));
 const project:Project={...seed,components:[c],scenarios:variants};
 const plans=Object.fromEntries(buildingLabels.map((n,i)=>[n,{[c.id]:'v'+i}]));
 const basis:BuildingComparisonBasis={...emptyBasis,residualNetEur:25,residualSource:'Synthetic quote',durationDays:10,durationSource:'Synthetic schedule',functionalScope:'Same service',priceBasis:'2026 EUR net',environmentalCoverageSource:'Synthetic complete scope; rest services no additional emissions in test fixture'};
@@ -21,6 +22,7 @@ describe('QA-07 building decision',()=>{
  it('requires documented environmental coverage',()=>expect(calc(project,plans,{...bases,[first]:{...basis,environmentalCoverageSource:''}}).available).toBe(false));
  it('blocks technical failures and pending reviews',()=>{for(const overallTechnicalStatus of ['EXCLUDED','EXPERT_REVIEW_REQUIRED'] as const){const r=calc({...project,scenarios:variants.map((s,i)=>i===0?{...s,overallTechnicalStatus}:s)});expect(r.available).toBe(false);expect(r.rows.every(x=>x.rank===null)).toBe(true);}});
  it('requires documented time when weighted',()=>{const bs={...bases,[first]:{...basis,durationDays:null,durationSource:''}};expect(calc(project,plans,bs).available).toBe(false);expect(calc(project,plans,bs,yes,yes,{...w,timeEffort:0}).available).toBe(true);});
+ it('blocks raw PASSED without facade evidence',()=>{const r=calc({...project,scenarios:variants.map(s=>({...s,technicalConstraints:[]}))});expect(r.available).toBe(false);expect(r.rows.every(x=>x.rank===null)).toBe(true);});
  it('rejects duplicate selections',()=>expect(calc(project,{...plans,[last]:plans[first]}).available).toBe(false));
  it('requires scope and shared cost review',()=>{expect(calc(project,plans,bases,{...yes,[first]:false}).available).toBe(false);expect(calc(project,plans,bases,yes,{...yes,[first]:false}).available).toBe(false);});
  it('blocks incompatible carbon boundary and lifespan',()=>{for(const patch of [{systemBoundary:'A1-C4'},{serviceLifeYears:50}])expect(calc({...project,scenarios:variants.map((s,i)=>i===0?{...s,environmentalImpact:{...s.environmentalImpact,...patch}}:s)}).available).toBe(false);});

@@ -1,3 +1,4 @@
+import {withFacadeProofGate} from './facadeProofGate';
 import type {Project,Scenario} from '../types/resourceloop';
 import {calculateScenarioCosts} from '../engine/calculations';
 export function aggregateBuildingScenario(project:Project,buildingId:string,selection:Record<string,string>,sharedCostsReviewed:boolean,scopeConfirmed:boolean){
@@ -8,8 +9,9 @@ export function aggregateBuildingScenario(project:Project,buildingId:string,sele
  for(const c of components){
   const s=project.scenarios.find(s=>s.id===selection[c.id]&&s.componentId===c.id&&s.projectId===project.id);
   if(!s){issues.push('Variante fehlt: '+c.name);continue;}
-  selected.push(s);
-  if(s.overallTechnicalStatus!=='PASSED'||s.technicalConstraints.some(t=>t.status!=='PASSED'))issues.push('Technische Prüfung offen oder ausgeschlossen: '+c.name);
+  const checked=withFacadeProofGate(c,s);
+  selected.push(checked);
+  if(checked.overallTechnicalStatus!=='PASSED'||checked.technicalConstraints.some(t=>t.status!=='PASSED'))issues.push('Technische Prüfung offen oder ausgeschlossen: '+c.name);
  }
  const costIssues:string[]=[];
  if(!scopeConfirmed)costIssues.push('Gebäudeumfang und zusätzliche Leistungen nicht bestätigt');
