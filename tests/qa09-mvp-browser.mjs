@@ -59,11 +59,7 @@ try{
  // Functional acceptance, beyond navigation. All mutations are confined to the
  // disposable workspace above; no real user data, paid APIs or external AI.
  const go=async(label)=>{await nav.getByRole('button',{name:label,exact:true}).click();await page.locator('main h1').first().waitFor({state:'visible'});};
- const field=(label)=>page.locator('main label').filter({hasText:new RegExp('^'+label.replace(/[.*+?^${}()|[\]\\]/g,'\\ assert.deepEqual(errors,[]);')+'
- console.log('PASS MVP browser workflow: MCDA gate, pending snapshot, review comment gate, PDF/XLSX downloads, reload');
-}finally{await browser?.close();server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null||server.signalCode!==null)resolve();else server.once('exit',resolve);});rmSync(dir,{recursive:true,force:true});}
-)}).locator('..').locator('input');
- const exactField=(label)=>page.locator('main label').filter({hasText:label}).filter({hasNot:page.locator('input')}).locator('..').locator('input');
+ const field=(label)=>page.locator('main label').filter({hasText:label}).locator('..').locator('input');
  const proof=async(label)=>{await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:'qa09-browser-evidence/functional-'+label+'.png',fullPage:true});console.log('PASS functional: '+label);};
  // Existing DEMO component: scenario duplication changes the comparison table.
  await go('Szenarienvergleich');
