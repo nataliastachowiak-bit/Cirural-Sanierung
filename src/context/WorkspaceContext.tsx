@@ -151,9 +151,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const activeComponent = useMemo(
     () =>
-      activeProject?.components.find((c) => c.id === state.activeComponentId) ??
-      activeProject?.components[0],
-    [activeProject, state.activeComponentId]
+      activeProject?.components.find((c) => c.id === state.activeComponentId && c.buildingId === activeBuilding?.id) ??
+      activeProject?.components.find(c => c.buildingId === activeBuilding?.id),
+    [activeProject, activeBuilding, state.activeComponentId]
   );
 
   const createAudit = useCallback(
@@ -181,8 +181,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const selectContext = useCallback((projectId: string, buildingId?: string, componentId?: string) => {
     setState((prev) => {
       const proj = prev.projects.find((p) => p.id === projectId);
-      const nextBldgId = buildingId ?? proj?.buildings[0]?.id ?? '';
-      const nextCompId = componentId ?? proj?.components[0]?.id ?? '';
+      if(!proj)return prev;
+      const nextBldgId = proj.buildings.find(b=>b.id===buildingId)?.id ?? proj.buildings[0]?.id ?? '';
+      const candidates=proj.components.filter(c=>c.buildingId===nextBldgId&&c.projectId===proj.id);
+      const nextCompId = candidates.find(c=>c.id===componentId)?.id ?? candidates[0]?.id ?? '';
       return {
         ...prev,
         activeProjectId: projectId,
