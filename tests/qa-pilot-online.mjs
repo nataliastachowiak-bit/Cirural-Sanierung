@@ -23,8 +23,13 @@ try{
  const go=async(label)=>{await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:label,exact:true}).click();await page.locator('main h1').first().waitFor({state:'visible'});};
  const reset=async(id)=>{
   await page.goto(base,{timeout:120000});await page.getByText('Geschützter IHK-Pilot · Nur synthetische Daten',{exact:true}).waitFor();
-  const button=page.getByRole('button',{name:'Fall '+id+' neu starten',exact:true});await button.click({timeout:30000});
-  await page.waitForFunction(id=>document.body.innerText.includes('IHK SYNTHETIC '+id)&&document.body.innerText.includes('IHK Fassade '+id),id,{timeout:30000});
+  const button=page.getByRole('button',{name:'Fall '+id+' neu starten',exact:true});
+  await page.getByText('Lokal gespeichert',{exact:true}).waitFor();
+  const [resetResponse]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/pilot/reset'&&r.request().method()==='POST',{timeout:45000}),button.click({timeout:30000})]);
+  assert.equal(resetResponse.status(),200,'Pilot reset HTTP status for '+id);
+  await page.reload({waitUntil:'domcontentloaded',timeout:120000});
+  await page.getByText('IHK SYNTHETIC '+id,{exact:true}).first().waitFor({timeout:45000});
+  await page.getByText('IHK Fassade '+id,{exact:true}).first().waitFor({timeout:45000});
   await page.getByRole('heading',{name:'Portfolio-Übersicht'}).waitFor();
   await page.getByText('Lokal gespeichert',{exact:true}).waitFor();
   const state=await (await api.get('/api/workspace')).json();
@@ -78,4 +83,4 @@ try{
  assert.ok(await mp.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'Mobile document overflow');
  assert.deepEqual(errors,[]);await mobile.close();
  console.log('PASS online pilot desktop/mobile smoke and restored synthetic X');
-}finally{await api.dispose();await anon.dispose();await browser.close();}
+}catch(error){for(const context of browser.contexts())for(const page of context.pages()){await page.screenshot({path:dir+'/failure.png',fullPage:true,timeout:5000}).catch(()=>{});}throw error;}finally{await api.dispose();await anon.dispose();await browser.close();}
