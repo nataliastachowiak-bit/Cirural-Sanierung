@@ -25,9 +25,9 @@ try{
   await page.goto(base,{timeout:120000});await page.getByText('Geschützter IHK-Pilot · Nur synthetische Daten',{exact:true}).waitFor();
   const button=page.getByRole('button',{name:'Fall '+id+' neu starten',exact:true});
   await page.getByText('Lokal gespeichert',{exact:true}).waitFor();
-  const [resetResponse]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/pilot/reset'&&r.request().method()==='POST',{timeout:45000}),button.click({timeout:30000})]);
+  const [resetResponse]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/pilot/reset'&&r.request().method()==='POST',{timeout:45000}),page.waitForEvent('framenavigated',{predicate:frame=>frame===page.mainFrame()&&frame.url()===base+'/',timeout:60000}),button.click({timeout:30000})]);
   assert.equal(resetResponse.status(),200,'Pilot reset HTTP status for '+id);
-  await page.reload({waitUntil:'domcontentloaded',timeout:120000});
+  await page.waitForLoadState('domcontentloaded',{timeout:60000});
   await page.getByText('IHK SYNTHETIC '+id,{exact:true}).first().waitFor({timeout:45000});
   await page.getByText('IHK Fassade '+id,{exact:true}).first().waitFor({timeout:45000});
   await page.getByRole('heading',{name:'Portfolio-Übersicht'}).waitFor();
