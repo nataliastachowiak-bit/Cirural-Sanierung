@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Check, ShieldCheck } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { facadeProofGaps } from '../lib/facadeProofGate';
+import { facadeProofGaps, projectProofCounts } from '../lib/facadeProofGate';
 import { evaluateProjectDataQuality } from '../engine/calculations';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
 
@@ -68,7 +68,7 @@ export const DataTrustCenterView: React.FC = () => {
           { label: 'Unbestätigte KI-Hypothesen', val: dq.unconfirmedAiHypothesesCount },
           { label: 'Widersprüche (CONFLICT)', val: dq.conflictCount },
           { label: 'Kritische Datenlücken', val: dq.criticalDataGapsCount },
-          { label: 'Offene fachliche Nachweise', val: dq.openExpertProofsCount },
+          { label: 'Offene fachliche Nachweise', val: projectProofCounts(activeProject).unique },
         ].map((k) => (
           <div key={k.label} className="bg-white border border-[#101714]/10 rounded-md p-4">
             <div className="text-[11px] text-[#6E8276]">{k.label}</div>
