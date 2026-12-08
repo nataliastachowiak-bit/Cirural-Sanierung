@@ -51,3 +51,9 @@ Quellen: [Produkt-CI](https://github.com/nataliastachowiak-bit/Cirural-Sanierung
 - PDF X/Y je 4 Seiten: X R2 47.000 EUR, R3 56.500 EUR; Y R2 48.000 EUR, R3 57.500 EUR; Masse und CO2 UNKNOWN; keine Rangfolge; DEMO. 15 strategiebezogene Prüfanforderungen vs. 3 Nachweisarten im Dashboard.
 - Excel X/Y laut bisherigem Prüfprotokoll je 13 Blätter, keine Zellfehler, Kosten konsistent; Haupttabelle X gerendert, vollständige native Excel-Sichtprüfung offen. Dateinamen X/Y nicht unterscheidbar, leere Blätter ohne Hinweis. Originaldateien und Screenshots im Chat, nicht in diesem Repository archiviert.
 - M4 bleibt Teilabnahme; keine externe Fachfreigabe, Nutzervalidierung oder DG-02 vorweggenommen.
+
+## ASPM/IHK-Dokumentationssystem · 08.12.2026
+- Persönlicher ASPM-Bereich: CI 47949763375 SUCCESS, Commit 0789107 LIVE.
+- Geschützter Review: CI 47999629223 SUCCESS, Commit cc83c8d; 89 Funktionstests, Build und Datenschutzgate bestanden. Privater Miro-Verweis aus statischem Frontend entfernt.
+- Render meldet separat b47dd0f LIVE; dessen CI 47999447339 scheiterte am Datenschutzmarker. Deployment des korrigierten, erfolgreich geprüften Commits und Online-Kontrolle bleiben offen; keine Gesamtfreigabe behauptet.
+- QG-EXPORT: native Excel-Gesamtsicht und Klarstellung 3 eindeutige Nachweise vs. 15 variantenbezogene Anforderungen offen. DG-02 und Nutzervalidierung separat offen.
