@@ -65,3 +65,8 @@ Dieser Stand ersetzt die zuvor offenen Export- und Deployment-Restpunkte für de
 - Native Excel-Sichtprüfung beider Dateien am 08.12.2026 von Projektverantwortlicher ausdrücklich bestätigt ('es passt hab gecheckt'); Eigenprüfung, keine unabhängige Excel-Abnahme. QG-EXPORT intern DONE; QG-ONLINE zuvor PASS (47950341267).
 - ASPM main bb4792d LIVE, CI 48000803702 und 48000803582 PASS; geschütztes IHK a28982d LIVE, CI 48002133177 PASS. Historischer Deployment-Abgleich erledigt.
 - M4: interne technische Abnahme des definierten synthetischen Pilot-/Exportumfangs bestanden; kein öffentliches Release, keine Aussage über reale Fachnachweise, Live-Datenanbieter, organisatorische Betriebsfreigabe oder empirische Produkt-KPIs. DG-02 und Nutzervalidierung offen. Externe Fachfreigabe für reale Projekte separat.
+
+## QG-DATA · 08.12.2026 · Korrektur und Pilot-Retest
+- Pflichtfeldlücken und Quellenquote auf einheitliche Pflichtfeldbasis umgestellt (6148098); exakte Regressionen f5738ac.
+- CI [48018987213](https://github.com/nataliastachowiak-bit/Cirural-Sanierung/actions/runs/48018987213): 164/164 Tests, 25/25 Dateien PASS. Render dep-dcbs74m7bikc738ph4rg für f5738ac LIVE bestätigt.
+- QG-EXPORT bisherige Abnahme bleibt dokumentiert; neue Datenqualitätswerte in Dashboard, Trust Center und Exporten erneut abgleichen. Geschützter Live-Retest noch offen; keine Reset-Automation ohne explizites QA-Fenster. QG-DATA/MVP-07 und vollständige M4-Abnahme bleiben bis zum Online-Nachweis offen. Frühere M4-Teilabnahme gilt nur für den vorherigen geprüften Umfang.
