@@ -22,7 +22,10 @@ try{
  page.on('dialog',d=>d.accept());
  const go=async(label)=>{await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:label,exact:true}).click();await page.locator('main h1').first().waitFor({state:'visible'});};
  const reset=async(id)=>{
-  await page.goto(base,{timeout:120000});await page.getByText('Geschützter IHK-Pilot · Nur synthetische Daten',{exact:true}).waitFor();
+  const [hydrated]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/workspace'&&r.request().method()==='PUT',{timeout:45000}),page.goto(base,{timeout:120000})]);
+  await page.getByText('Geschützter IHK-Pilot · Nur synthetische Daten',{exact:true}).waitFor();
+  // Wait for server-confirmed hydration before enabling reset.
+  assert.equal(hydrated.status(),200,'Hydration save before reset '+id);
   const button=page.getByRole('button',{name:'Fall '+id+' neu starten',exact:true});
   await page.getByText('Lokal gespeichert',{exact:true}).waitFor();
   const [resetResponse]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/pilot/reset'&&r.request().method()==='POST',{timeout:45000}),page.waitForEvent('framenavigated',{predicate:frame=>frame===page.mainFrame()&&frame.url()===base+'/',timeout:60000}),button.click({timeout:30000})]);
