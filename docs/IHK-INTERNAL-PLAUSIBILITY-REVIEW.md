@@ -57,3 +57,11 @@ Quellen: [Produkt-CI](https://github.com/nataliastachowiak-bit/Cirural-Sanierung
 - Geschützter Review: CI 47999629223 SUCCESS, Commit cc83c8d; 89 Funktionstests, Build und Datenschutzgate bestanden. Privater Miro-Verweis aus statischem Frontend entfernt.
 - Render meldet separat b47dd0f LIVE; dessen CI 47999447339 scheiterte am Datenschutzmarker. Deployment des korrigierten, erfolgreich geprüften Commits und Online-Kontrolle bleiben offen; keine Gesamtfreigabe behauptet.
 - QG-EXPORT: native Excel-Gesamtsicht und Klarstellung 3 eindeutige Nachweise vs. 15 variantenbezogene Anforderungen offen. DG-02 und Nutzervalidierung separat offen.
+
+## Abschluss QG-EXPORT · 08.12.2026 (interne Abnahme)
+Dieser Stand ersetzt die zuvor offenen Export- und Deployment-Restpunkte für den geschützten synthetischen X/Y-Pilotumfang.
+- Pilot-CI [48004979356](https://github.com/nataliastachowiak-bit/Cirural-Sanierung/actions/runs/48004979356): 162/162, 25/25 Testdateien, 6/6 X/Y-Exporttests und Build PASS. Commit 4ed9a42; Render dep-dcbqn7eq1p3s73biqci0 LIVE bestätigt.
+- Neu exportierte PDF X/Y (je vier Seiten, Originale im Chat): 3 eindeutige offene Nachweise und 15 Varianten-Zuordnungen ausdrücklich getrennt; Klimarisiken, Masse und CO2 UNKNOWN; keine MCDA-Rangfolge; DEMO. X 47.000/56.500 EUR, Y 48.000/57.500 EUR netto. Excel X/Y laut Prüfprotokoll konsistent.
+- Native Excel-Sichtprüfung beider Dateien am 08.12.2026 von Projektverantwortlicher ausdrücklich bestätigt ('es passt hab gecheckt'); Eigenprüfung, keine unabhängige Excel-Abnahme. QG-EXPORT intern DONE; QG-ONLINE zuvor PASS (47950341267).
+- ASPM main bb4792d LIVE, CI 48000803702 und 48000803582 PASS; geschütztes IHK a28982d LIVE, CI 48002133177 PASS. Historischer Deployment-Abgleich erledigt.
+- M4: interne technische Abnahme des definierten synthetischen Pilot-/Exportumfangs bestanden; kein öffentliches Release, keine Aussage über reale Fachnachweise, Live-Datenanbieter, organisatorische Betriebsfreigabe oder empirische Produkt-KPIs. DG-02 und Nutzervalidierung offen. Externe Fachfreigabe für reale Projekte separat.
