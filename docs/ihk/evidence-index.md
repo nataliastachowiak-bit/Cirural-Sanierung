@@ -22,6 +22,13 @@ This public index documents the technical and methodological prework for Resourc
 | Empirical usability, manual baseline, measured outcomes and user-driven iteration | Open; no invented results | Protected test protocol |
 | Professional and operational approval | Required before real-world use | Separate future gates |
 
+## Original evidence review (10 Dec 2026)
+
+- A sample of interview working documents was reviewed against the internal research synthesis. Answer notes, hypotheses, interpretations and possible quotations must remain separate. The complete original wording, provenance and consent checks remain open. No confidential files or identifiers are published here.
+- Dated development reports from 20 and 26 November and early concept graphics from 2 and 17 November are preserved in the project archive. These are historical development evidence, not screenshots of a running application.
+- Original V1/V2 screenshots and the original V1 test report were not located. The historically reported 24 V1 tests are not independently verified. Do not substitute current screenshots or retrospective wireframes for historical originals.
+- If an archived version is recovered, record its exact commit/version and the actual new capture date; distinguish reproduced historical versions from contemporary captures. Current V2.2 screenshot evidence remains a separate task.
+
 ## Reproduce locally
 
 Follow the repository README and configure server-side secrets locally. Run `npm test`, `npm run lint`, `npm run build`. Use synthetic demo data only. Compare the five strategies against the separate replacement benchmark; verify missing data remains explicit, professional gates are respected, and the decision report records the human choice. A passing CI run does not replace a live walkthrough or a user test.
