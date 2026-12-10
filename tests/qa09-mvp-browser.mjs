@@ -133,6 +133,8 @@ try{
    }else{assert.ok(Math.abs(bounds.x)<=1,'Desktop sidebar must start at left edge: '+JSON.stringify(bounds));}
    await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();});
    assert.ok(layout.document<=layout.viewport+1,'Page overflow at '+width+': '+JSON.stringify(layout));
+   const cols=await page.getByTestId('product-twin-fields').evaluate(el=>getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length);
+   assert.equal(cols,width>=1440?3:width>=640?2:1,'Product Twin field columns at '+width);
    await page.screenshot({path:'qa09-browser-evidence/design-twin-'+width+'.png',fullPage:true});
    console.log('PASS design Product Twin viewport '+width+' and bundled fonts');
  }
