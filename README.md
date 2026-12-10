@@ -29,6 +29,12 @@ ResourceLoop AI supports architects, structural engineers, renovation project ma
 7. **Decision Memory & Data Trust Center**: Versioned immutable decision snapshots, expert approval workflow, Data Quality metrics, and Audit Trail.
 8. **Reports**: 18-section Renovation Decision Report with downloadable PDF and CSV exports.
 
+## IHK project documentation (10 December 2026)
+
+See the [public IHK evidence index](docs/ihk/evidence-index.md) for the development history, core MVP scope, design documentation and verified technical evidence.
+
+The pilot CI run of 8 December passed 164/164 tests. Internal M4 acceptance is recorded in the project workspace; formal teacher approval, empirical usability validation and professional approval remain separate open gates. Extended modules are not automatically included in the assessed core MVP. No measured user benefit is claimed.
+
 ## Setup & Local Development
 
 ```bash
