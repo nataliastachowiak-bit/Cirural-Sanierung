@@ -38,3 +38,11 @@ Follow the repository README and configure server-side secrets locally. Run `npm
 Official project period: 13 Jan–3 Feb 2027 (16 working days); submission 3 Feb 2027 at 18:00. December 2026 is prework and the internal target, subject to teacher recognition. No formal approval is implied. Research evidence, personal information, protected Miro links and credentials remain outside this public index.
 
 No feature expansion is required for this documentation update.
+
+## Manual calculation baseline and visual evidence (10 Dec 2026)
+
+- Ten genuine screenshots dated 10 December are archived privately: Lovable (1), Google AI Studio (1) and the protected Render pilot (8). They show the interfaces on the capture date, not the exact November builds. They are not a complete functional acceptance or empirical usability test.
+- Research register reconciliation: 129 existing cards matched their source cells; a further 26 source cells were restored in the register. Six entries matching prepared answer options are excluded as independent evidence pending clarification. No independent spoken-word verification or quotation clearance is claimed.
+- Synthetic case X: R2 = 6 × 7,000 + 5,000 = EUR 47,000; R3 = 6 × 8,500 + 5,500 = EUR 56,500. Case Y: R2 = 6 × 7,200 + 4,800 = EUR 48,000; R3 = 6 × 8,700 + 5,300 = EUR 57,500. All four totals match archived exports; EUR 0 deviation. Both cases have documented 24 m² net area. Individual Y geometry is not verified; mass and unsupported costs remain UNKNOWN. No professional approval, market prices or savings against replacement are inferred.
+- The calculation workbook and timing protocol are archived in the protected workspace. Actual timing and user outcomes are not measured. The completed calculation is for moderators only; participants need equivalent input packets without answer keys. DG-02 and comparable case inputs are required before external tests.
+
