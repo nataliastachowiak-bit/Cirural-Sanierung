@@ -252,7 +252,7 @@ export const ProductTwinView: React.FC = () => {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3 text-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-2 min-[1440px]:grid-cols-3 gap-3 text-sm">
                   <div>
                     <label className="block text-[#6E8276] mb-1">Hersteller</label>
                     <input
