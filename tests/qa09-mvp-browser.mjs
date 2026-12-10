@@ -122,6 +122,16 @@ try{
    await page.evaluate(()=>window.scrollTo(0,0));
    await page.getByRole('heading',{name:/03 · Product Twin/}).waitFor();
    const layout=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
+   const sidebar=page.locator('aside').filter({has:page.getByRole('navigation',{name:'Hauptnavigation'})});
+   const bounds=await sidebar.boundingBox(); assert.ok(bounds,'Sidebar exists');
+   if(width<1024){
+     assert.ok(bounds.x+bounds.width<=1,'Closed mobile sidebar must be outside viewport: '+JSON.stringify(bounds));
+     await page.getByRole('button',{name:'Navigation öffnen'}).click();
+     assert.ok(Math.abs((await sidebar.boundingBox()).x)<=1,'Open mobile sidebar must start at left edge');
+     await page.getByRole('button',{name:'Menü schließen'}).click();
+     assert.ok((await sidebar.boundingBox()).x+(await sidebar.boundingBox()).width<=1,'Mobile sidebar must close');
+   }else{assert.ok(Math.abs(bounds.x)<=1,'Desktop sidebar must start at left edge: '+JSON.stringify(bounds));}
+   await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();});
    assert.ok(layout.document<=layout.viewport+1,'Page overflow at '+width+': '+JSON.stringify(layout));
    await page.screenshot({path:'qa09-browser-evidence/design-twin-'+width+'.png',fullPage:true});
    console.log('PASS design Product Twin viewport '+width+' and bundled fonts');
