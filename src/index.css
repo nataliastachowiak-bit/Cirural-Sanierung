@@ -1,9 +1,11 @@
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/jetbrains-mono";
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
 
   --color-rl-black: #101714;
   --color-rl-emerald: #063D2F;
@@ -18,6 +20,11 @@
     font-family: var(--font-sans);
     background-color: #F7F5EF;
     color: #101714;
+  }
+
+  :where(button, input, select, textarea, a):focus-visible {
+    outline: 2px solid #C6A45A;
+    outline-offset: 3px;
   }
 
   .tabular-nums {
