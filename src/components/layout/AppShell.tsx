@@ -76,9 +76,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* Permanent Collapsible Sidebar */}
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-50 h-dvh shrink-0 bg-[#101714] text-[#F7F5EF] flex flex-col border-r border-[#101714] transition-all duration-200 ${
+        className={`no-print fixed lg:sticky top-0 left-0 z-50 h-dvh shrink-0 bg-[#101714] text-[#F7F5EF] flex flex-col border-r border-[#101714]  ${
           sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[260px] xl:w-[270px]'
-        } ${mobileMenuOpen ? 'translate-x-0 w-[260px]' : '-translate-x-full lg:translate-x-0'}`}
+        } ${mobileMenuOpen ? 'translate-x-0 w-[260px]' : 'w-[260px] -translate-x-full lg:translate-x-0'}`}
       >
         {/* Brand Header */}
         <div className="h-16 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
@@ -169,6 +169,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden p-2 rounded-md border border-[#101714]/15 text-[#101714]"
               aria-label="Navigation öffnen"
+              aria-expanded={mobileMenuOpen}
             >
               <Menu className="w-4 h-4" />
             </button>
