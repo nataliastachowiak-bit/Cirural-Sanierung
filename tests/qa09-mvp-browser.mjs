@@ -105,6 +105,29 @@ try{
  assert.match(await net.innerText(),/22\s*m²/);
  await field('Öffnungsfläche (m²)').fill('4');assert.match(await net.innerText(),/20\s*m²/);
  await proof('twin-quantity');
+
+ // Design parity: test actual bundled fonts, honest missing-photo state and
+ // responsive Product Twin without changing the existing workspace.
+ await page.getByText('Kein Dokumentationsfoto hinterlegt',{exact:true}).waitFor();
+ await page.getByText('Schematische Illustration – kein Bildnachweis und keine KI-Analyse.',{exact:true}).waitFor();
+ const fonts=await page.evaluate(async()=>{
+   await Promise.all([document.fonts.load('400 14px "Plus Jakarta Sans Variable"'),document.fonts.load('400 14px "JetBrains Mono Variable"')]);
+   await document.fonts.ready;
+   return [...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family.replace(/"/g,''));
+ });
+ assert.ok(fonts.includes('Plus Jakarta Sans Variable'),'Bundled sans font must load');
+ assert.ok(fonts.includes('JetBrains Mono Variable'),'Bundled mono font must load');
+ for(const width of [390,768,1280,1525]){
+   await page.setViewportSize({width,height:1000});
+   await page.evaluate(()=>window.scrollTo(0,0));
+   await page.getByRole('heading',{name:/03 · Product Twin/}).waitFor();
+   const layout=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
+   assert.ok(layout.document<=layout.viewport+1,'Page overflow at '+width+': '+JSON.stringify(layout));
+   await page.screenshot({path:'qa09-browser-evidence/design-twin-'+width+'.png',fullPage:true});
+   console.log('PASS design Product Twin viewport '+width+' and bundled fonts');
+ }
+ await page.setViewportSize({width:1440,height:1000});
+
  await go('Material Intelligence');
  const query=page.getByPlaceholder(/Material suchen/);
  await query.fill('Aluminium');await page.getByRole('heading',{name:/Aluminium/}).first().waitFor();
