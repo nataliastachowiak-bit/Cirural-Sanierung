@@ -1,0 +1,33 @@
+# IHK project evidence index — 2026-12-10
+
+This public index documents the technical and methodological prework for ResourceLoop AI. It is not a formal assessment, a professional engineering approval, or a claim of product-market fit. Confidential research records, personal data and protected review links are deliberately excluded.
+
+## Scope and development
+
+- Core demonstrator: aluminium facade component; structured component capture, data status and deterministic quantities/costs, five circular strategies (KEEP, REPAIR/REUSE, REFURBISH, REMANUFACTURE, RECYCLE), separate conventional replacement benchmark, human decision and report. Detailed calculations are limited by evidence availability; UNKNOWN must not be interpreted as zero.
+- Extended prototype: GIS/building intelligence, scanner, additional components and AI-assisted analysis. These are not automatically part of the assessed core scope.
+- V1 (20 Nov 2026): Lovable scan-to-decision demonstrator, documented in project records.
+- V2 (26 Nov 2026): full-stack prototype using Google AI Studio; V2.2 technical iteration followed.
+- Design documentation: problem-to-solution mapping, user flow, retrospective low-fidelity wireframes (reconstructed 10 Dec, not original historical artefacts), and original concept graphics with illustrative—not measured—values. The detailed evidence is held in the protected project workspace.
+
+## Evidence and status
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Pilot quality checks, 8 Dec | 164/164 tests passed (25 test files), verified from job log | [CI run 48018987213](https://github.com/nataliastachowiak-bit/Cirural-Sanierung/actions/runs/48018987213) |
+| Final pilot CI, 8 Dec | Successful workflow job; not a new browser acceptance | [CI run 48044040893](https://github.com/nataliastachowiak-bit/Cirural-Sanierung/actions/runs/48044040893) |
+| Pilot deployment | Render reported live commit 1ce29f7a2cd8358299f7ea4d98d4a0e806206f63 on 8 Dec; deployment status verified 10 Dec | [Commit](https://github.com/nataliastachowiak-bit/Cirural-Sanierung/commit/1ce29f7a2cd8358299f7ea4d98d4a0e806206f63) |
+| M4 / MVP-07 / QG-DATA / QG-EXPORT / QG-ONLINE | Internal acceptance according to project register; not independent technical or professional certification | Protected register |
+| Formal scope approval (DG-02) and recognition of prework | Open | Protected approval register |
+| Empirical usability, manual baseline, measured outcomes and user-driven iteration | Open; no invented results | Protected test protocol |
+| Professional and operational approval | Required before real-world use | Separate future gates |
+
+## Reproduce locally
+
+Follow the repository README and configure server-side secrets locally. Run `npm test`, `npm run lint`, `npm run build`. Use synthetic demo data only. Compare the five strategies against the separate replacement benchmark; verify missing data remains explicit, professional gates are respected, and the decision report records the human choice. A passing CI run does not replace a live walkthrough or a user test.
+
+## Assessment boundary
+
+Official project period: 13 Jan–3 Feb 2027 (16 working days); submission 3 Feb 2027 at 18:00. December 2026 is prework and the internal target, subject to teacher recognition. No formal approval is implied. Research evidence, personal information, protected Miro links and credentials remain outside this public index.
+
+No feature expansion is required for this documentation update.
