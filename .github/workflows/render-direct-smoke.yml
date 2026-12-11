@@ -1,0 +1,47 @@
+name: Direct Render browser smoke
+on:
+  push:
+    branches:
+      - qa/render-direct-smoke-2026-12-11
+permissions:
+  contents: read
+jobs:
+  render-health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Read-only browser check on deployed URL
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          const browser=await chromium.launch({headless:true});
+          try {
+            const context=await browser.newContext();
+            const page=await context.newPage();
+            const origin='https://resourceloop-pilot.onrender.com';
+            let response;
+            for(let attempt=1;attempt<=10;attempt++){
+              try{
+                response=await page.goto(origin+'/health',{timeout:20000});
+                console.log('Render health attempt',attempt,response.status());
+                if(response.status()===200)break;
+              }catch(e){console.log('Render request failed',attempt,e.message);}
+              if(attempt<10)await new Promise(r=>setTimeout(r,10000));
+            }
+            assert.equal(response?.status(),200);
+            assert.equal((await page.locator('body').innerText()).trim(),'OK');
+            console.log('PASS public Render health');
+            const auth=await context.request.get(origin+'/api/health',{timeout:30000});
+            assert.equal(auth.status(),401);
+            assert.match(auth.headers()['www-authenticate']??'',/Basic/i);
+            console.log('PASS protected API rejects anonymous access');
+            console.log('LIMITATION authenticated application and live GIS UI not exercised on Render');
+          }finally{await browser.close();}
+          JS
