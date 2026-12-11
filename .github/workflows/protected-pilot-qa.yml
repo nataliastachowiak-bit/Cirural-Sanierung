@@ -4,6 +4,7 @@ on:
     branches:
       - pilot/ihk-protected
       - fix/gis-pilot-integration-2026-12-11
+      - fix/bi-validation-short-test-2026-12-11
   workflow_dispatch:
 permissions:
   contents: read
