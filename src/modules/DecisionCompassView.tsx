@@ -897,6 +897,7 @@ function GenesisDownload(){
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState('');
  const download=async()=>{
+  if(window.location.pathname==='/participant'){setMessage('Externe Abfragen sind in der synthetischen Teilnehmersitzung deaktiviert.');return;}
   setBusy(true);setMessage('');
   try{
    const response=await fetch('/api/cost/genesis-table',{method:'POST',signal:AbortSignal.timeout(20000)});
