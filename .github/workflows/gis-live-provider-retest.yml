@@ -102,8 +102,16 @@ jobs:
            console.log('PASS real public-address lookup and displayed marker');
            const live=await browser.newContext();
            const livePage=await live.newPage();
-           const health=await livePage.goto('https://resourceloop-pilot.onrender.com/health',{timeout:90000});
-           assert.equal(health.status(),200);
+           let health;
+           for(let attempt=1;attempt<=10;attempt++){
+             try{
+               health=await livePage.goto('https://resourceloop-pilot.onrender.com/health',{timeout:25000});
+               console.log('Render health attempt',attempt,health.status());
+               if(health.status()===200)break;
+             }catch(e){console.log('Render health attempt',attempt,e.message);}
+             if(attempt<10)await new Promise(resolve=>setTimeout(resolve,10000));
+           }
+           assert.equal(health?.status(),200,'Render health must respond after cold-start allowance');
            assert.equal((await livePage.locator('body').innerText()).trim(),'OK');
            console.log('PASS deployed Render public health in Chromium (read-only)');
            const protectedResponse=await live.request.get('https://resourceloop-pilot.onrender.com/api/health',{timeout:30000});
