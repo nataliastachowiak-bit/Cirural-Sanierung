@@ -58,7 +58,7 @@ function getAiClient(): GoogleGenAI | null {
 let pilotLastGeocodeAt = 0;
 const pilotGeoCache = new Map<string, { expires: number; data: unknown }>();
 const GeocodeSchema = z.object({
-  street: z.string().trim().min(1).max(200),
+  street: z.string().trim().max(200).optional().default(''),
   houseNumber: z.string().max(40).optional().default(''),
   postalCode: z.string().max(20).optional().default(''),
   city: z.string().trim().min(1).max(120),
@@ -339,7 +339,8 @@ async function startServer() {
     }
 
     const { street, houseNumber, postalCode, city, country } = parsed.data;
-    const query = [street, houseNumber, postalCode, city, country].filter(Boolean).join(' ');
+    if(houseNumber.trim()&&!street.trim())return res.status(400).json({status:'UNAVAILABLE',message:'Bitte Straße zur Hausnummer eingeben.',matches:[]});
+    const query = [[street.trim(),houseNumber.trim()].filter(Boolean).join(' '),[postalCode.trim(),city.trim()].filter(Boolean).join(' '),country.trim()].filter(Boolean).join(', ');
     const cacheKey = createHash('sha256').update(query.toLowerCase()).digest('hex');
     if(PILOT){
       const cached=pilotGeoCache.get(cacheKey);
@@ -350,33 +351,38 @@ async function startServer() {
     const german = /^(de|deutschland|germany)$/i.test(country.trim());
     const normalize = (s: string) => s.normalize('NFKC').toLowerCase().replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]/gu,'');
     type Item = {lat:string;lon:string;display_name:string;address?:Record<string,string>};
-    const params = new URLSearchParams({format:'jsonv2',addressdetails:'1',limit:'5',street:[houseNumber.trim(),street.trim()].filter(Boolean).join(' '),country});
+    const params = new URLSearchParams({format:'jsonv2',addressdetails:'1',limit:'5',country});
+    if(street.trim())params.set('street',[houseNumber.trim(),street.trim()].filter(Boolean).join(' '));
     if(german) params.set('countrycodes','de');
     if(postalCode.trim()) params.set('postalcode',postalCode.trim());
     if(!german || !postalCode.trim()) params.set('city',city.trim());
-    const url = 'https://nominatim.openstreetmap.org/search?' + params.toString();
+    const endpoint='https://nominatim.openstreetmap.org/search?';
+    const url = endpoint + params.toString();
 
     try {
-      const response = await fetch(url, {
-        headers: {
-          'User-Agent': 'ResourceLoopAI-Demonstrator/1.0 (https://github.com/nataliastachowiak-bit/Cirural-Sanierung)',
-          'Accept-Language': 'de,en',
-        },
-        signal: AbortSignal.timeout(8000),
-        redirect: 'error',
-      });
-      if (!response.ok) {
-        res.status(502).json({status:'UNAVAILABLE',source:'OpenStreetMap Nominatim',message:`Geocoding-Dienst antwortete mit HTTP ${response.status}`,matches:[]});
-        return;
+      const options = {headers:{'User-Agent':'ResourceLoopAI-Demonstrator/1.0 (https://github.com/nataliastachowiak-bit/Cirural-Sanierung)','Accept-Language':'de,en'},signal:AbortSignal.timeout(6000),redirect:'error' as const};
+      let response=await fetch(url,options);
+      if(!response.ok)return res.status(502).json({status:'UNAVAILABLE',source:'OpenStreetMap Nominatim',message:`Geocoding-Dienst antwortete mit HTTP ${response.status}. Bitte später erneut versuchen.`,matches:[]});
+      let items=await response.json() as Item[];
+      // One bounded fallback only on an empty structured result; never bypass provider errors.
+      if(Array.isArray(items)&&items.length===0){
+        await new Promise(resolve=>setTimeout(resolve,1100));
+        if(!PILOT||Date.now()-pilotLastGeocodeAt>=1100){
+          if(PILOT)pilotLastGeocodeAt=Date.now();
+          const fallback=new URLSearchParams({format:'jsonv2',addressdetails:'1',limit:'5',q:query});
+          if(german)fallback.set('countrycodes','de');
+          response=await fetch(endpoint+fallback.toString(),{...options,signal:AbortSignal.timeout(6000)});
+          if(!response.ok)return res.status(502).json({status:'UNAVAILABLE',source:'OpenStreetMap Nominatim',message:`Geocoding-Dienst antwortete mit HTTP ${response.status}.`,matches:[]});
+          items=await response.json() as Item[];
+        }
       }
-      const items = (await response.json()) as Item[];
 
       if (!Array.isArray(items) || items.length === 0) {
         res.json({
           status: 'UNAVAILABLE',
           source: 'OpenStreetMap Nominatim',
           retrievedAt: new Date().toISOString(),
-          message: 'Keine eindeutige Geokodierung für diese Adresse gefunden. Manuelle Koordinaten oder Adressprüfung erforderlich.',
+          message: 'Kein Adresstreffer. Bitte Schreibweise, Hausnummer und PLZ prüfen. Für eine Ortssuche Straße und Hausnummer leeren. Kein Gebäude wird angenommen.',
           matches: [],
         });
         return;
