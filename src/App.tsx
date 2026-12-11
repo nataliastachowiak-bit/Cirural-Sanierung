@@ -1,4 +1,5 @@
 import React from 'react';
+import { CircularMissionFrame } from './modules/CircularMissionFrame';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { AppShell } from './components/layout/AppShell';
 import { AiCopilotDrawer } from './components/copilot/AiCopilotDrawer';
@@ -52,7 +53,7 @@ export default function App() {
   return (
     <WorkspaceProvider>
       <AppShell>
-        <ActiveModuleRouter />
+        <CircularMissionFrame><ActiveModuleRouter /></CircularMissionFrame>
       </AppShell>
       <AiCopilotDrawer />
     </WorkspaceProvider>
