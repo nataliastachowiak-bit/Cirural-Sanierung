@@ -1,5 +1,6 @@
 import {confirmExternalAi} from '../lib/aiPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
+import {LocationSurprise,hasLocationInvitation} from './LocationSurprise';
 import L from 'leaflet';
 import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -94,6 +95,8 @@ export const BuildingIntelligenceView: React.FC = () => {
   const [renovationHistory, setRenovationHistory] = useState(activeBuilding?.profile.renovationHistoryNote ?? '');
 
   const [gisConsent, setGisConsent] = useState(false);
+  const [referenceRequest,setReferenceRequest]=useState(0);
+  const invitation=hasLocationInvitation();
   useEffect(() => { setGisConsent(false); }, [activeProject?.id, activeBuilding?.id]);
 
   // Map Layer toggles
@@ -129,7 +132,7 @@ export const BuildingIntelligenceView: React.FC = () => {
 
   useEffect(() => {
     const container = mapContainerRef.current;
-    if (!container || !activeBuilding || !gisConsent) return;
+    if (!container || !activeBuilding || !gisConsent || invitation) return;
     const lat = activeBuilding.location.latitude;
     const lon = activeBuilding.location.longitude;
     const located = lat != null && lon != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
@@ -182,6 +185,7 @@ export const BuildingIntelligenceView: React.FC = () => {
   }
 
   const runBuildingAnalysis = async () => {
+    if(invitation){setGisConsent(false);setReferenceRequest(n=>n+1);setGeoStatusMsg('Persönliche Referenzbild-Anfrage; keine externe GIS-Abfrage oder Speicherung der Adresse.');return;}
     setAnalyzing(true);
     setGeoStatusMsg(null);
 
@@ -402,6 +406,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         </div>
       )}
 
+      {invitation&&<LocationSurprise parts={[street,houseNumber,postalCode,city,country]} analysisRequest={referenceRequest}/>}
       {/* Input Form + Interactive GIS Map */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Left: Input Form */}
@@ -643,7 +648,7 @@ export const BuildingIntelligenceView: React.FC = () => {
             </div>
           </div>
 
-          <label className="flex items-start gap-2 text-xs p-3 border rounded bg-[#F7F5EF]"><input type="checkbox" checked={gisConsent} onChange={e => setGisConsent(e.target.checked)} /><span>Ich stimme der externen GIS-Abfrage zu. Adresse und Koordinaten werden an Nominatim und Overpass, Kartenausschnitte und IP-Adresse an die gewählten Kartenanbieter übertragen. Nur öffentliche, nicht vertrauliche Testadressen verwenden. Ohne Zustimmung bleibt die lokale Gebäudeanalyse verfügbar. Zustimmung jederzeit widerrufbar für zukünftige Abfragen.</span></label>
+          <label className="flex items-start gap-2 text-xs p-3 border rounded bg-[#F7F5EF]"><input type="checkbox" checked={!invitation&&gisConsent} disabled={invitation} onChange={e => setGisConsent(e.target.checked)} /><span>Ich stimme der externen GIS-Abfrage zu. Adresse und Koordinaten werden an Nominatim und Overpass, Kartenausschnitte und IP-Adresse an die gewählten Kartenanbieter übertragen. Nur öffentliche, nicht vertrauliche Testadressen verwenden. Ohne Zustimmung bleibt die lokale Gebäudeanalyse verfügbar. Zustimmung jederzeit widerrufbar für zukünftige Abfragen.</span></label>
           {!gisConsent && <p className="text-xs text-[#6E8276]">Karte deaktiviert – bitte GIS-Abfrage ausdrücklich freigeben.</p>}
           <div
             ref={mapContainerRef}
