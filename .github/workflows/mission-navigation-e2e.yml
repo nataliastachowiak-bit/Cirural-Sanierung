@@ -23,7 +23,8 @@ jobs:
           package-manager-cache: false
       - run: npm install --include=dev --no-audit --no-fund
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
+      - name: Install Chromium without unrelated APT repositories
+        run: npx playwright install chromium
       - name: Mission navigation and protocol
         shell: bash
         run: |
