@@ -2,8 +2,12 @@ const originalFetch=globalThis.fetch;
 globalThis.fetch=async (input,init)=>{
  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
  if(url.hostname==='nominatim.openstreetmap.org'){
-  const query=url.searchParams.get('q')||'';
-  const match={lat:'51',lon:'8',display_name:'Synthetic fixture',address:{state:'Test'}};
+  const street=url.searchParams.get('street')||'';
+  if(url.searchParams.get('countrycodes')!=='de'||url.searchParams.get('postalcode')!=='12345')throw Error('Structured German address parameters missing');
+  const query=street.replace(/^42\s+/,'');
+  const match={lat:'51',lon:'8',display_name:'Synthetic fixture',address:{state:'Test',country_code:'de',road:query,house_number:'42',postcode:'12345',city:'Synthetic test city'}};
+  if(query==='WrongNumber')return Response.json([{...match,address:{...match.address,house_number:'43'}}]);
+  if(query==='WrongCountry')return Response.json([{...match,address:{...match.address,country_code:'pl'}}]);
   if(query.startsWith('Offline'))throw Error('Synthetic network failure');
   if(query.startsWith('Failure'))return new Response('',{status:503});
   if(query.startsWith('Empty'))return Response.json([]);
