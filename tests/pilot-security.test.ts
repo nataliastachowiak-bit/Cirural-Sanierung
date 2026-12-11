@@ -39,6 +39,14 @@ test('protected pilot HTTP security and isolated storage',async()=>{
   expect((await call('/api/pilot/mission-results',mh,'POST',measurement)).status).toBe(201);
   expect((await call('/api/pilot/mission-results',mh,'POST',measurement)).status).toBe(200);
   expect((await call('/api/pilot/mission-results',mh,'POST',{...measurement,rating:5})).status).toBe(409);
+  const simple={version:'RL-SIMPLE-01',runId:'123e4567-e89b-42d3-a456-426614174001',entries:[{id:'S01',elapsedMs:1000,outcome:'answered',answer:'facade',correct:true},{id:'S02',elapsedMs:2000,outcome:'answered',answer:'repair',correct:true},{id:'S03',elapsedMs:1000,outcome:'answered',answer:'check',correct:true}],ease:5,usefulness:4,status:'completed',totalTaskMs:4000};
+  expect((await call('/api/pilot/simple-results',{Origin:origin},'POST',simple)).status).toBe(401);
+  expect((await call('/api/pilot/simple-results',{Authorization:auth},'POST',simple)).status).toBe(403);
+  expect((await call('/api/pilot/simple-results',mh,'POST',{...simple,totalTaskMs:1})).status).toBe(400);
+  expect((await call('/api/pilot/simple-results',mh,'POST',{...simple,address:'private'})).status).toBe(400);
+  expect((await call('/api/pilot/simple-results',mh,'POST',simple)).status).toBe(201);
+  expect((await call('/api/pilot/simple-results',mh,'POST',simple)).status).toBe(200);
+  expect((await call('/api/pilot/simple-results',mh,'POST',{...simple,ease:4})).status).toBe(409);
   const initial=await call('/api/workspace',{Authorization:auth});expect(initial.status).toBe(200);
   const x=JSON.parse(initial.body);expect(x.state.projects[0].name).toBe('IHK SYNTHETIC X');
   const headers={Authorization:auth,Origin:origin,'X-Workspace-Revision':x.revision};
