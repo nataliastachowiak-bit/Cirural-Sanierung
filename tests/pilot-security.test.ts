@@ -31,6 +31,11 @@ test('protected pilot HTTP security and isolated storage',async()=>{
   for(const p of ['/api/ai/copilot','/API/AI/copilot','/api/cost/genesis-table','/api/geo/not-allowed'])expect((await call(p,{Authorization:auth,Origin:origin},'POST')).status,p).toBe(503);
   for(const p of ['/api/geo/geocode','/api/geo/building-context']){const denied=await call(p,{Authorization:auth,Origin:origin},'POST');expect(denied.status,p).toBe(403);expect(denied.body).toContain('Explicit GIS consent required');}
   expect((await call('/api/geo/geocode',{Authorization:auth,Origin:origin,'X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(400);
+  for(const p of ['/api/geo/geocode','/api/geo/building-context']){
+   expect((await call(p,{Origin:origin,'X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(401);
+   expect((await call(p,{Authorization:auth,Origin:origin,'X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(400);
+   expect((await call(p,{Authorization:auth,Origin:'https://foreign.invalid','X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(403);
+  }
   const health=await call('/api/health',{Authorization:auth});expect(health.status).toBe(200);expect(JSON.parse(health.body).externalAiEnabled).toBe(false);expect(health.headers['x-robots-tag']).toContain('noindex');expect(health.headers['content-security-policy']).toContain("connect-src 'self'");
   const measurement={version:'RL-CGM-01',runId:'123e4567-e89b-42d3-a456-426614174000',caseId:'X',entries:[{id:'M01',elapsedMs:1200,outcome:'answered',answers:[24],correct:true,modules:['product_twin']},{id:'M02',elapsedMs:2200,outcome:'answered',answers:[47000,56500],correct:true,modules:['scenario_comparison']},{id:'M03',elapsedMs:1000,outcome:'answered',answers:['no'],correct:true,modules:['decision_compass']}],rating:4,status:'completed',totalTaskMs:4400};
   const mh={Authorization:auth,Origin:origin};
