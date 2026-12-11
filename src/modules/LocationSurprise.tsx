@@ -5,7 +5,8 @@ const bytes=(s:string)=>Uint8Array.from(s.match(/../g)??[],x=>parseInt(x,16));
 const random=(n:number)=>hex(crypto.getRandomValues(new Uint8Array(n)));
 const hash=async(s:string)=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))));
 const normalized=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]/gu,'');
-const address=(parts:string[])=>JSON.stringify(parts.map(normalized));
+const countryAlias=(s:string)=>{const n=normalized(s);return ['polen','polska','poland','pl'].includes(n)?'pl':['deutschland','germany','de'].includes(n)?'de':n;};
+const address=(parts:string[])=>JSON.stringify(parts.map((p,i)=>i===4?countryAlias(p):normalized(p)));
 const proof=(token:string,parts:string[])=>hash(token+':'+address(parts));
 const post=async(path:string,body:unknown)=>{
   const response=await fetch('/api/pilot/location-surprise/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
@@ -24,7 +25,8 @@ export function LocationSurprise({parts,analysisRequest=0}:{parts:string[];analy
   const [busy,setBusy]=useState(false);
   const generation=useRef(0);
   const addressKey=address(parts);
-  useEffect(()=>{generation.current++;setImage('');setStatus('');return()=>{generation.current++;};},[addressKey]);
+  const lastRequest=useRef(0);
+  useEffect(()=>{generation.current++;setImage('');setStatus('');setBusy(false);return()=>{generation.current++;};},[addressKey]);
   useEffect(()=>()=>{if(image)URL.revokeObjectURL(image);},[image]);
   const reveal=async()=>{
     if(!invite||!parts.every(p=>p.trim()))return;
@@ -35,9 +37,9 @@ export function LocationSurprise({parts,analysisRequest=0}:{parts:string[];analy
       const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(data.iv)},key,fromBase64(data.cipher));
       if(g===generation.current)setImage(URL.createObjectURL(new Blob([clear],{type:'image/jpeg'})));
     }catch{if(g===generation.current)setStatus('Für diese Eingabe ist keine gültige persönliche Freigabe verfügbar.');}
-    finally{setBusy(false);}
+    finally{if(g===generation.current)setBusy(false);}
   };
-  useEffect(()=>{if(analysisRequest>0)void reveal();},[analysisRequest]);
+  useEffect(()=>{if(analysisRequest>0&&analysisRequest!==lastRequest.current){lastRequest.current=analysisRequest;void reveal();}},[analysisRequest]);
   if(!invite)return null;
   return <section className="rounded-lg border border-[#C6A45A] bg-[#F7F5EF] p-4 space-y-3">
     <h3 className="text-sm font-semibold text-[#063D2F]">Ein besonderer Ort. Ein persönlicher Bezug.</h3>
@@ -48,6 +50,21 @@ export function LocationSurprise({parts,analysisRequest=0}:{parts:string[];analy
   </section>;
 }
 export function hasLocationInvitation(){return invitation()!==null;}
+
+export function LocationSurpriseLanding(){
+ const [parts,setParts]=useState(['','','','','Deutschland']);
+ const [request,setRequest]=useState(0);
+ return <main className="min-h-screen bg-[#F7F5EF] text-[#101714] p-4 sm:p-8"><section className="mx-auto max-w-3xl space-y-5 rounded-xl border border-[#C6A45A] bg-white p-5 sm:p-8">
+ <p className="text-xs tracking-widest font-semibold text-[#063D2F]">RESOURCELOOP AI · LOCATION INTELLIGENCE</p>
+ <h1 className="text-2xl font-semibold">Gebäude- &amp; Standortdaten</h1>
+ <p className="text-sm">Persönliche Standort-Demonstration · keine amtliche Standortanalyse, keine Speicherung der eingegebenen Adresse im Projekt und keine externe GIS-Abfrage.</p>
+ <form onSubmit={e=>{e.preventDefault();setRequest(n=>n+1);}} className="grid gap-3 sm:grid-cols-2">
+ {['Straße','Hausnummer','PLZ','Ort','Land'].map((label,i)=><label key={label} className="block text-sm">{label}<input required autoComplete="off" className="mt-1 block w-full rounded border p-2" value={parts[i]} onChange={e=>setParts(old=>old.map((v,j)=>j===i?e.target.value:v))}/></label>)}
+ <button type="submit" className="self-end rounded bg-[#063D2F] px-4 py-3 text-white font-semibold">Gebäudeanalyse starten</button></form>
+ <LocationSurprise parts={parts} analysisRequest={request}/>
+ <a href="/" className="text-sm underline">Zur normalen Pilotübersicht</a>
+ </section></main>;
+}
 
 export function LocationSurpriseSetup(){
   const [parts,setParts]=useState(['','','','','Deutschland']);
