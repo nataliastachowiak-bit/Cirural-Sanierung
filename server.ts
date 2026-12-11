@@ -1,4 +1,4 @@
-import {missionSheetsConfigured,saveMissionToSheets} from './src/lib/missionSheets';
+import {missionPostgresConfigured,saveMissionToPostgres} from './src/lib/missionPostgres';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
 import {createPilotSeed} from './src/data/pilotSeed';
 import {randomUUID} from 'node:crypto';
@@ -230,8 +230,17 @@ async function startServer() {
         const participant=res.locals.participantSession as {expires:number;runId?:string}|undefined;
         if(participant && participant.runId && participant.runId!==d.runId)return res.status(409).json({error:'Participant session already used'});
         if(participant && d.entries.some(e=>e.modules.some(m=>!['dashboard','product_twin','scenario_comparison','decision_compass'].includes(m))))return res.status(400).json({error:'Invalid participant module'});
-        const file=path.join(missionDir,(participant?'participant-'+res.locals.participantId+'-':'')+d.runId+'.json');
         if(participant)participant.runId=d.runId;
+        if(missionPostgresConfigured()){
+          try{
+            const saved=await saveMissionToPostgres(d,new Date().toISOString(),participant?'participant':'protected');
+            if(saved==='conflict')return res.status(409).json({error:'Measurement ID already used'});
+            return res.status(saved==='inserted'?201:200).json({ok:true,storage:'POSTGRESQL'});
+          }catch{return res.status(503).json({error:'Permanent storage not confirmed',storage:'UNCONFIRMED'});}
+        }
+        // Never send measurements to the retired Sheets integration. Fail closed if durable storage is required.
+        if(process.env.RESOURCELOOP_VALIDATION_REQUIRE_DURABLE==='enabled')return res.status(503).json({error:'Permanent storage not configured',storage:'UNCONFIRMED'});
+        const file=path.join(missionDir,(participant?'participant-'+res.locals.participantId+'-':'')+d.runId+'.json');
         const existed=fs.existsSync(file);
         let receivedAt=new Date().toISOString();
         if(existed){
@@ -242,12 +251,6 @@ async function startServer() {
           if(fs.readdirSync(missionDir).length>=1000)return res.status(507).json({error:'Pilot result capacity reached'});
           fs.writeFileSync(file,JSON.stringify({measurement:d,receivedAt}),{flag:'wx',mode:0o600});
         }
-        if(missionSheetsConfigured()){
-          try{await saveMissionToSheets(d,receivedAt);}
-          catch{return res.status(503).json({error:'Permanent storage not confirmed',storage:'EPHEMERAL'});}
-          return res.status(existed?200:201).json({ok:true,storage:'GOOGLE_SHEETS'});
-        }
-        if(process.env.RESOURCELOOP_VALIDATION_REQUIRE_DURABLE==='enabled')return res.status(503).json({error:'Permanent storage not configured',storage:'EPHEMERAL'});
         return res.status(existed?200:201).json({ok:true,storage:'EPHEMERAL'});
       }catch{return res.status(500).json({error:'Measurement not confirmed'});}
     });
