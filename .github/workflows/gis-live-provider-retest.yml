@@ -1,0 +1,124 @@
+name: GIS real provider browser smoke test
+on:
+  push:
+    branches:
+      - qa/gis-live-provider-retest-2026-12-11
+permissions:
+  contents: read
+jobs:
+  gis-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Isolated browser with real GIS providers
+        run: |
+          cat > scripts/gis-browser-retest.mjs <<'EOF'
+          import assert from 'node:assert/strict';
+          import {spawn,execFileSync} from 'node:child_process';
+          import {createHash} from 'node:crypto';
+          import {createServer as createHttps} from 'node:https';
+          import {request} from 'node:http';
+          import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+          import {tmpdir} from 'node:os';
+          import {join} from 'node:path';
+          import {chromium} from 'playwright';
+          
+          const dir=mkdtempSync(join(tmpdir(),'resourceloop-nav-'));
+          const password='synthetic-ci-only-password';
+          const origin='https://127.0.0.1:3443';
+          const backend=3100;
+          const key=join(dir,'key.pem'),cert=join(dir,'cert.pem');
+          execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-keyout',key,'-out',cert],{stdio:'ignore'});
+          const server=spawn(process.execPath,['--import','tsx','server.ts'],{env:{...process.env,PORT:String(backend),NODE_ENV:'production',RESOURCELOOP_PILOT:'enabled',RESOURCELOOP_PILOT_ORIGIN:origin,RESOURCELOOP_PILOT_PASSWORD_SHA256:createHash('sha256').update(password).digest('hex'),RESOURCELOOP_EXTERNAL_AI:'disabled',RESOURCELOOP_VALIDATION_SHEET_ID:'',RESOURCELOOP_SHEETS_SERVICE_ACCOUNT_JSON:''},stdio:'inherit'});
+          const proxy=createHttps({key:readFileSync(key),cert:readFileSync(cert)},(req,res)=>{
+           const upstream=request({hostname:'127.0.0.1',port:backend,path:req.url,method:req.method,headers:{...req.headers,'x-forwarded-proto':'https'}},r=>{res.writeHead(r.statusCode??500,r.headers);r.pipe(res);});
+           upstream.on('error',()=>{res.writeHead(502);res.end();});req.pipe(upstream);
+          });
+          let browser;
+          try{
+           await new Promise(resolve=>proxy.listen(3443,'127.0.0.1',resolve));
+           let ready=false;
+           for(let i=0;i<80;i++){try{ready=(await fetch('http://127.0.0.1:'+backend+'/health')).ok;if(ready)break;}catch{}await new Promise(r=>setTimeout(r,250));}
+           assert(ready,'isolated pilot starts');
+           browser=await chromium.launch({headless:true});
+           const context=await browser.newContext({ignoreHTTPSErrors:true,httpCredentials:{username:'pilot',password},viewport:{width:1440,height:1000}});
+           const page=await context.newPage();
+           const errors=[];
+           page.on('pageerror',e=>errors.push(e.message));
+           let geoCalls=0, tileCalls=0;
+           page.on('request',req=>{
+            if(req.url().endsWith('/api/geo/geocode'))geoCalls++;
+            if(req.url().includes('tile.openstreetmap.org/'))tileCalls++;
+           });
+           page.on('response',res=>{
+            if(res.url().includes('/api/geo/'))console.log('GIS response',res.status(),res.url().split('/api/geo/')[1]);
+           });
+           await page.goto(origin);
+           await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'Building Intelligence',exact:true}).click();
+           await page.getByText('Karte deaktiviert – bitte GIS-Abfrage ausdrücklich freigeben.').waitFor();
+           assert.equal(tileCalls,0); assert.equal(geoCalls,0);
+           const unknown=page.getByRole('checkbox',{name:'Baujahr unbekannt'});
+           const year=page.getByPlaceholder('z. B. 1984');
+           await unknown.uncheck(); await year.fill('1972');
+           await page.getByText('Asbestverdacht: Baubeginn und betroffene Materialien prüfen.',{exact:true}).first().waitFor();
+           await year.fill('1995'); await page.getByText('Asbest: tatsächlichen Baubeginn zum Stichtag 31.10.1993 klären.',{exact:true}).first().waitFor();
+           await unknown.check(); await page.getByText('UNKNOWN: Bauhistorie und Einbauzeiten vor Eingriff klären.',{exact:true}).first().waitFor();
+           console.log('PASS immediate year alerts / UNKNOWN, no GIS without consent');
+           const consent=page.getByRole('checkbox',{name:/Ich stimme der externen GIS-Abfrage zu/});
+           await consent.check();
+           await page.locator('.leaflet-container').waitFor();
+           await page.waitForFunction(()=>document.querySelector('.leaflet-tile-loaded'));
+           assert(tileCalls>0);
+           const box=await page.locator('.leaflet-container').boundingBox();assert(box&&box.height>=340);
+           const section=page.locator('section').filter({has:page.getByRole('heading',{name:'Gebäude- & Standortdaten'})});
+           const inputs=section.locator('input[type=text]');
+           await inputs.nth(0).fill('Niederwall');
+           await inputs.nth(1).fill('23');
+           await inputs.nth(2).fill('33602');
+           await inputs.nth(3).fill('Bielefeld');
+           const responsePromise=page.waitForResponse(r=>r.url().endsWith('/api/geo/geocode'),{timeout:25000});
+           await page.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+           const response=await responsePromise;
+           const result=await response.json();
+           console.log('Nominatim result',response.status(),result.status,result.message??'');
+           assert(response.ok,'real geocode HTTP '+response.status);
+           assert(['VERIFIED','AMBIGUOUS'].includes(result.status),'real geocode status: '+result.status);
+           assert(result.primary&&Math.abs(result.primary.lat-52.02)<0.15&&Math.abs(result.primary.lon-8.53)<0.15,'Bielefeld coordinates');
+           if(result.status==='AMBIGUOUS'){
+            await page.getByText('Mehrdeutige Adresstreffer auswählen:').waitFor();
+            const match=result.matches.find(m=>/Niederwall/i.test(m.displayName)&&Math.abs(m.lat-52.02)<0.15&&Math.abs(m.lon-8.53)<0.15);
+            assert(match,'matching public address among results');
+            await page.getByRole('button',{name:new RegExp(match.lat.toFixed(4))}).first().click();
+           }
+           await page.locator('.leaflet-interactive').first().waitFor({timeout:30000});
+           assert.equal(geoCalls,1);
+           console.log('PASS real public-address lookup and displayed marker');
+           await page.setViewportSize({width:390,height:844});
+           const mobile=await page.locator('.leaflet-container').boundingBox();assert(mobile&&mobile.height>=340&&mobile.width<=390);
+           await page.screenshot({path:'gis-mobile.png',fullPage:true});
+           await consent.uncheck();await page.getByText('Karte deaktiviert – bitte GIS-Abfrage ausdrücklich freigeben.').waitFor();
+           assert.equal(await page.locator('.leaflet-container').count(),0);
+           assert.deepEqual(errors,[]);
+           console.log('PASS real OSM tiles and public geocode in isolated production-code clone; mobile and consent revoke. No live pilot data touched.');
+          }finally{
+           await browser?.close();
+           proxy.close();
+           server.kill();
+           rmSync(dir,{recursive:true,force:true});
+          }
+          
+          EOF
+          node scripts/gis-browser-retest.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gis-browser-evidence
+          path: gis-mobile.png
+          if-no-files-found: warn
