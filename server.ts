@@ -1,3 +1,4 @@
+import {missionSheetsConfigured,saveMissionToSheets} from './src/lib/missionSheets';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
 import {createPilotSeed} from './src/data/pilotSeed';
 import {randomUUID} from 'node:crypto';
@@ -184,7 +185,7 @@ async function startServer() {
     fs.mkdirSync(missionDir,{recursive:true});
     const missionEntry=z.object({id:z.enum(['M01','M02','M03']),elapsedMs:z.number().int().min(0).max(86400000),outcome:z.enum(['answered','skipped','aborted']),answers:z.array(z.union([z.number().min(0).max(1e9),z.enum(['yes','no'])])).max(2),correct:z.boolean().nullable(),modules:z.array(z.enum(['dashboard','projects','building_intelligence','smart_scanner','product_twin','material_intelligence','decision_compass','scenario_comparison','decision_memory','data_trust','reports','settings'])).max(12)}).strict();
     const missionSchema=z.object({version:z.literal('RL-CGM-01'),runId:z.string().uuid(),caseId:z.enum(['X','Y']),entries:z.array(missionEntry).min(1).max(3),rating:z.number().int().min(1).max(5).nullable(),status:z.enum(['completed','aborted']),totalTaskMs:z.number().int().min(0).max(259200000)}).strict();
-    app.post('/api/pilot/mission-results',(req,res)=>{
+    app.post('/api/pilot/mission-results',async(req,res)=>{
       const parsed=missionSchema.safeParse(req.body);
       if(!parsed.success)return res.status(400).json({error:'Invalid mission measurement'});
       const d=parsed.data;
@@ -197,10 +198,23 @@ async function startServer() {
       }
       try{
         const file=path.join(missionDir,d.runId+'.json');
-        if(fs.existsSync(file)){const previous=JSON.parse(fs.readFileSync(file,'utf8'));if(JSON.stringify(previous.measurement)!==JSON.stringify(d))return res.status(409).json({error:'Measurement ID already used'});return res.json({ok:true});}
-        if(fs.readdirSync(missionDir).length>=1000)return res.status(507).json({error:'Pilot result capacity reached'});
-        fs.writeFileSync(file,JSON.stringify({measurement:d,receivedAt:new Date().toISOString()}),{flag:'wx',mode:0o600});
-        return res.status(201).json({ok:true,storage:'EPHEMERAL'});
+        const existed=fs.existsSync(file);
+        let receivedAt=new Date().toISOString();
+        if(existed){
+          const previous=JSON.parse(fs.readFileSync(file,'utf8'));
+          if(JSON.stringify(previous.measurement)!==JSON.stringify(d))return res.status(409).json({error:'Measurement ID already used'});
+          receivedAt=previous.receivedAt;
+        }else{
+          if(fs.readdirSync(missionDir).length>=1000)return res.status(507).json({error:'Pilot result capacity reached'});
+          fs.writeFileSync(file,JSON.stringify({measurement:d,receivedAt}),{flag:'wx',mode:0o600});
+        }
+        if(missionSheetsConfigured()){
+          try{await saveMissionToSheets(d,receivedAt);}
+          catch{return res.status(503).json({error:'Permanent storage not confirmed',storage:'EPHEMERAL'});}
+          return res.status(existed?200:201).json({ok:true,storage:'GOOGLE_SHEETS'});
+        }
+        if(process.env.RESOURCELOOP_VALIDATION_REQUIRE_DURABLE==='enabled')return res.status(503).json({error:'Permanent storage not configured',storage:'EPHEMERAL'});
+        return res.status(existed?200:201).json({ok:true,storage:'EPHEMERAL'});
       }catch{return res.status(500).json({error:'Measurement not confirmed'});}
     });
     app.use('/api/workspace/backups',(_req,res)=>res.json({backups:[]}));
