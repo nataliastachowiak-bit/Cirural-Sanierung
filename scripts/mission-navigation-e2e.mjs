@@ -98,6 +98,39 @@ try{
    return result.runId;
   }finally{await context.close();}
  };
+ const verifyIsolatedWorkspaces=async()=>{
+  const context=await browser.newContext({ignoreHTTPSErrors:true,httpCredentials:{username:'pilot',password},viewport:{width:1440,height:1000}});
+  try{
+   const a=await context.newPage(),b=await context.newPage();
+   let writes=0;
+   for(const p of [a,b]){
+    p.on('request',req=>{if(req.url().endsWith('/api/workspace')&&req.method()==='PUT')writes++;});
+    await p.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+   }
+   await Promise.all([a.goto(origin),b.goto(origin)]);
+   const edit=async(p,year)=>{
+    await p.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'Building Intelligence',exact:true}).click();
+    await p.getByRole('checkbox',{name:'Baujahr unbekannt'}).uncheck();
+    await p.getByPlaceholder('z. B. 1984').fill(String(year));
+    await p.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+    await p.waitForFunction(year=>JSON.parse(sessionStorage.getItem('resourceloop_protected_pilot_tab_v2')||'{}').projects?.[0]?.buildings?.[0]?.profile?.constructionYear===year,year);
+   };
+   await Promise.all([edit(a,1975),edit(b,2000)]);
+   await Promise.all([a.reload(),b.reload()]);
+   for(const [p,year] of [[a,1975],[b,2000]]){
+    await p.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'Building Intelligence',exact:true}).click();
+    assert.equal(await p.getByPlaceholder('z. B. 1984').inputValue(),String(year));
+    assert.equal(await p.getByText(/Speicherkonflikt/).count(),0);
+   }
+   a.once('dialog',dialog=>dialog.accept());
+   await a.getByRole('button',{name:'Fall Y neu starten'}).click();
+   await a.waitForFunction(()=>JSON.parse(sessionStorage.getItem('resourceloop_protected_pilot_tab_v2')||'{}').projects?.[0]?.name==='IHK SYNTHETIC Y');
+   assert.equal(await b.getByPlaceholder('z. B. 1984').inputValue(),'2000');
+   assert.equal(writes,0,'isolated pilot must not write shared workspace');
+   console.log('PASS two protected tabs: independent edits, reload, local reset, no shared workspace writes');
+  }finally{await context.close();}
+ };
+ await verifyIsolatedWorkspaces();
  await run({caseId:'X',participant:false,mobile:false});
  const [x,y]=await Promise.all([run({caseId:'X',participant:true,mobile:false}),run({caseId:'Y',participant:true,mobile:true})]);
  assert.notEqual(x,y,'independent participant sessions');
