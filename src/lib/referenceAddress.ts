@@ -1,5 +1,5 @@
 export type ReferenceAddress={street:string;houseNumber:string;postalCode:string;city:string};
-const normalize=(s:string)=>s.normalize('NFKD').replace(/\p{M}/gu,'').trim().toLowerCase().replace(/\s+/g,' ');
+const normalize=(s:string)=>s.normalize('NFKD').replace(/\p{M}/gu,'').trim().toLowerCase().replace(/ß/g,'ss').replace(/\s+/g,' ');
 export function referenceAddressKey(a:ReferenceAddress):string{
  return JSON.stringify([normalize(a.street),normalize(a.houseNumber),normalize(a.postalCode).replace(/[\s-]/g,''),normalize(a.city)]);
 }
