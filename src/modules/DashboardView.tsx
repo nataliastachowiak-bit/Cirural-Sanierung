@@ -8,6 +8,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { isParticipantMode } from '../lib/participantMode';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
   calculateComponentQuantities,
@@ -28,6 +29,7 @@ export const DashboardView: React.FC = () => {
     archiveProject,
   } = useWorkspace();
 
+  const participant = isParticipantMode();
   const t = TRANSLATIONS[language];
   const [filterMode, setFilterMode] = useState<'ALL' | 'REAL' | 'DEMO' | 'ARCHIVED'>('ALL');
   const [showNewModal, setShowNewModal] = useState(false);
@@ -198,7 +200,7 @@ export const DashboardView: React.FC = () => {
           <p className="text-sm text-[#6E8276]">{t.dashboard.subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        {!participant && <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setShowNewModal(true)}
@@ -207,7 +209,7 @@ export const DashboardView: React.FC = () => {
             <FolderPlus className="w-4 h-4 text-[#C6A45A]" />
             <span>{t.dashboard.newProject}</span>
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* Portfolio Metrics Strip (8 Core KPIs) */}
@@ -346,13 +348,13 @@ export const DashboardView: React.FC = () => {
         {visibleProjects.length === 0 ? (
           <div className="bg-white border border-[#101714]/10 rounded-md p-8 text-center space-y-3">
             <p className="text-sm text-[#6E8276]">Keine Projekte in dieser Ansicht vorhanden.</p>
-            <button
+            {!participant && <button
               type="button"
               onClick={() => setShowNewModal(true)}
               className="px-4 py-2 rounded-md bg-[#063D2F] text-white text-xs font-medium"
             >
               {t.dashboard.newProject}
-            </button>
+            </button>}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -451,7 +453,7 @@ export const DashboardView: React.FC = () => {
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
 
-                    <div className="flex items-center gap-1">
+                    {!participant && <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setEditingProject(proj)}
@@ -478,7 +480,7 @@ export const DashboardView: React.FC = () => {
                           <Archive className="w-3.5 h-3.5" />
                         </button>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 </article>
               );
