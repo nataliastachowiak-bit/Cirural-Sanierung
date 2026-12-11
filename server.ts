@@ -214,7 +214,7 @@ async function startServer() {
     const missionDir=path.join(DATA_DIR,'mission-results');
     fs.mkdirSync(missionDir,{recursive:true});
     const missionEntry=z.object({id:z.enum(['M01','M02','M03']),elapsedMs:z.number().int().min(0).max(86400000),outcome:z.enum(['answered','skipped','aborted']),answers:z.array(z.union([z.number().min(0).max(1e9),z.enum(['yes','no'])])).max(2),correct:z.boolean().nullable(),modules:z.array(z.enum(['dashboard','projects','building_intelligence','smart_scanner','product_twin','material_intelligence','decision_compass','scenario_comparison','decision_memory','data_trust','reports','settings'])).max(12)}).strict();
-    const missionSchema=z.object({version:z.literal('RL-CGM-01'),runId:z.string().uuid(),caseId:z.enum(['X','Y']),entries:z.array(missionEntry).min(1).max(3),rating:z.number().int().min(1).max(5).nullable(),status:z.enum(['completed','aborted']),totalTaskMs:z.number().int().min(0).max(259200000)}).strict();
+    const missionSchema=z.object({version:z.literal('RL-CGM-01'),runId:z.string().uuid(),caseId:z.enum(['X','Y']),entries:z.array(missionEntry).min(1).max(3),rating:z.number().int().min(1).max(5).nullable(),usability:z.number().int().min(1).max(5).nullable().optional(),status:z.enum(['completed','aborted']),totalTaskMs:z.number().int().min(0).max(259200000)}).strict();
     app.post(['/api/pilot/mission-results','/api/participant/mission-results'],async(req,res)=>{
       const parsed=missionSchema.safeParse(req.body);
       if(!parsed.success)return res.status(400).json({error:'Invalid mission measurement'});
