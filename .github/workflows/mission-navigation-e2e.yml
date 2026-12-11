@@ -1,0 +1,36 @@
+name: ResourceLoop - Mission Navigation E2E
+on:
+  push:
+    branches: [pilot/ihk-protected]
+    paths:
+      - 'scripts/mission-navigation-e2e.mjs'
+      - '.github/workflows/mission-navigation-e2e.yml'
+      - 'src/**'
+      - 'server.ts'
+      - 'package*.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  navigation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Mission navigation and protocol
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/mission-navigation-e2e.mjs 2>&1 | tee mission-navigation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mission-navigation-evidence
+          path: mission-navigation.log
