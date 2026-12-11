@@ -195,6 +195,28 @@ async function startServer() {
         return res.status(201).json({ok:true,storage:'EPHEMERAL'});
       }catch{return res.status(500).json({error:'Measurement not confirmed'});}
     });
+    const simpleChoices=[['facade','roof','road'],['repair','replace','discard'],['check','assume','approve']];
+    const simpleEntry=z.object({id:z.enum(['S01','S02','S03']),elapsedMs:z.number().int().min(0).max(86400000),outcome:z.enum(['answered','skipped','aborted']),answer:z.enum(['facade','roof','road','repair','replace','discard','check','assume','approve']).nullable(),correct:z.boolean().nullable()}).strict();
+    const simpleSchema=z.object({version:z.literal('RL-SIMPLE-01'),runId:z.string().uuid(),entries:z.array(simpleEntry).min(1).max(3),ease:z.number().int().min(1).max(5).nullable(),usefulness:z.number().int().min(1).max(5).nullable(),status:z.enum(['completed','aborted']),totalTaskMs:z.number().int().min(0).max(259200000)}).strict();
+    const simpleDir=path.join(DATA_DIR,'simple-results');
+    fs.mkdirSync(simpleDir,{recursive:true});
+    app.post('/api/pilot/simple-results',(req,res)=>{
+      const parsed=simpleSchema.safeParse(req.body);
+      if(!parsed.success)return res.status(400).json({error:'Invalid simple measurement'});
+      const d=parsed.data;
+      if(d.totalTaskMs!==d.entries.reduce((s,e)=>s+e.elapsedMs,0)||d.entries.some((e,i)=>e.id!=='S0'+(i+1)||(e.outcome==='aborted'&&i!==d.entries.length-1))||(d.status==='completed'&&(d.entries.length!==3||d.entries.some(e=>e.outcome==='aborted')))||(d.status==='aborted'&&d.entries[d.entries.length-1].outcome!=='aborted'))return res.status(400).json({error:'Invalid sequence'});
+      for(const [i,e] of d.entries.entries()){
+        if(e.outcome==='answered'){if(e.answer===null||!simpleChoices[i].includes(e.answer))return res.status(400).json({error:'Invalid answer'});e.correct=e.answer===simpleChoices[i][0];}
+        else if(e.answer!==null||e.correct!==null)return res.status(400).json({error:'Invalid skipped answer'});
+      }
+      try{
+        const file=path.join(simpleDir,d.runId+'.json');
+        if(fs.existsSync(file)){const old=JSON.parse(fs.readFileSync(file,'utf8'));return JSON.stringify(old.measurement)===JSON.stringify(d)?res.json({ok:true}):res.status(409).json({error:'Measurement ID already used'});}
+        if(fs.readdirSync(simpleDir).length>=1000)return res.status(507).json({error:'Capacity reached'});
+        fs.writeFileSync(file,JSON.stringify({measurement:d,receivedAt:new Date().toISOString()}),{flag:'wx',mode:0o600});
+        return res.status(201).json({ok:true,storage:'EPHEMERAL'});
+      }catch{return res.status(500).json({error:'Measurement not confirmed'});}
+    });
     app.use('/api/workspace/backups',(_req,res)=>res.json({backups:[]}));
     app.use('/api/workspace/restore',(_req,res)=>res.status(403).json({error:'Restore disabled in pilot'}));
   }
