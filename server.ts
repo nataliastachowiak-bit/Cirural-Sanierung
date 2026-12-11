@@ -297,38 +297,29 @@ async function startServer() {
       if(Date.now()-pilotLastGeocodeAt<1100){res.status(429).json({status:'UNAVAILABLE',message:'Bitte vor einer weiteren Adressabfrage kurz warten.'});return;}
       pilotLastGeocodeAt=Date.now();
     }
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=${encodeURIComponent(
-      query
-    )}`;
+    const german = /^(de|deutschland|germany)$/i.test(country.trim());
+    const normalize = (s: string) => s.normalize('NFKC').toLowerCase().replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]/gu,'');
+    type Item = {lat:string;lon:string;display_name:string;address?:Record<string,string>};
+    const params = new URLSearchParams({format:'jsonv2',addressdetails:'1',limit:'5',street:[houseNumber.trim(),street.trim()].filter(Boolean).join(' '),country});
+    if(german) params.set('countrycodes','de');
+    if(postalCode.trim()) params.set('postalcode',postalCode.trim());
+    if(!german || !postalCode.trim()) params.set('city',city.trim());
+    const url = 'https://nominatim.openstreetmap.org/search?' + params.toString();
 
     try {
-      const signal = AbortSignal.timeout(8000);
       const response = await fetch(url, {
         headers: {
           'User-Agent': 'ResourceLoopAI-Demonstrator/1.0 (https://github.com/nataliastachowiak-bit/Cirural-Sanierung)',
           'Accept-Language': 'de,en',
         },
-        signal,
+        signal: AbortSignal.timeout(8000),
         redirect: 'error',
       });
-
       if (!response.ok) {
-        res.status(502).json({
-          status: 'UNAVAILABLE',
-          source: 'OpenStreetMap Nominatim',
-          message: `Geocoding-Dienst antwortete mit HTTP ${response.status}`,
-          matches: [],
-        });
+        res.status(502).json({status:'UNAVAILABLE',source:'OpenStreetMap Nominatim',message:`Geocoding-Dienst antwortete mit HTTP ${response.status}`,matches:[]});
         return;
       }
-
-      const items = (await response.json()) as Array<{
-        lat: string;
-        lon: string;
-        display_name: string;
-        importance?: number;
-        address?: Record<string, string>;
-      }>;
+      const items = (await response.json()) as Item[];
 
       if (!Array.isArray(items) || items.length === 0) {
         res.json({
@@ -341,7 +332,8 @@ async function startServer() {
         return;
       }
 
-      const matches = items.filter((m) => m && typeof m.lat === 'string' && m.lat.trim() && typeof m.lon === 'string' && m.lon.trim() && typeof m.display_name === 'string' && m.display_name.trim() && Number.isFinite(Number(m.lat)) && Math.abs(Number(m.lat)) <= 90 && Number.isFinite(Number(m.lon)) && Math.abs(Number(m.lon)) <= 180).map((m) => ({
+      const validItems = items.filter((m) => m && typeof m.lat === 'string' && m.lat.trim() && typeof m.lon === 'string' && m.lon.trim() && typeof m.display_name === 'string' && m.display_name.trim() && Number.isFinite(Number(m.lat)) && Math.abs(Number(m.lat)) <= 90 && Number.isFinite(Number(m.lon)) && Math.abs(Number(m.lon)) <= 180 && (!german || m.address?.country_code === 'de'));
+      const matches = validItems.map((m) => ({
         displayName: m.display_name,
         lat: Number(m.lat),
         lon: Number(m.lon),
@@ -352,8 +344,12 @@ async function startServer() {
         res.json({ status: 'UNAVAILABLE', source: 'OpenStreetMap Nominatim', matches: [], message: 'Keine gültigen Koordinaten verfügbar.' });
         return;
       }
+      const a = validItems[0]?.address;
+      const road = a?.road ?? a?.pedestrian ?? a?.residential ?? a?.footway ?? '';
+      const locality = [a?.city,a?.town,a?.village,a?.municipality,a?.hamlet,a?.suburb].filter(Boolean);
+      const exact = matches.length === 1 && !!houseNumber.trim() && normalize(a?.house_number ?? '') === normalize(houseNumber) && normalize(road) === normalize(street) && (!postalCode.trim() || a?.postcode === postalCode.trim()) && locality.some(v => normalize(v!) === normalize(city));
       const result = {
-        status: matches.length > 1 ? 'AMBIGUOUS' : 'VERIFIED',
+        status: exact ? 'VERIFIED' : 'AMBIGUOUS',
         source: 'OpenStreetMap Nominatim (live)',
         retrievedAt: new Date().toISOString(),
         primary: matches[0],
