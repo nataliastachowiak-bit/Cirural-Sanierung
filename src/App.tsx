@@ -1,3 +1,4 @@
+import {isParticipantMode,participantNav} from './lib/participantMode';
 import { LocationSurpriseSetup } from './modules/LocationSurprise';
 import React from 'react';
 import { CircularMissionFrame } from './modules/CircularMissionFrame';
@@ -20,6 +21,7 @@ import { SettingsView } from './modules/SettingsView';
 const ActiveModuleRouter: React.FC = () => {
   const { activeNav } = useWorkspace();
 
+  if(isParticipantMode()&&!participantNav.has(activeNav))return <DashboardView />;
   switch (activeNav) {
     case 'dashboard':
       return <DashboardView />;
@@ -51,13 +53,13 @@ const ActiveModuleRouter: React.FC = () => {
 };
 
 export default function App() {
-  if (window.location.hash === '#location-setup') return <LocationSurpriseSetup />;
+  if (!isParticipantMode() && window.location.hash === '#location-setup') return <LocationSurpriseSetup />;
   return (
     <WorkspaceProvider>
       <AppShell>
         <CircularMissionFrame><ActiveModuleRouter /></CircularMissionFrame>
       </AppShell>
-      <AiCopilotDrawer />
+      {!isParticipantMode() && <AiCopilotDrawer />}
     </WorkspaceProvider>
   );
 }
