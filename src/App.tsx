@@ -1,3 +1,4 @@
+import { LocationSurpriseSetup } from './modules/LocationSurprise';
 import React from 'react';
 import { CircularMissionFrame } from './modules/CircularMissionFrame';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
@@ -50,6 +51,7 @@ const ActiveModuleRouter: React.FC = () => {
 };
 
 export default function App() {
+  if (window.location.hash === '#location-setup') return <LocationSurpriseSetup />;
   return (
     <WorkspaceProvider>
       <AppShell>
