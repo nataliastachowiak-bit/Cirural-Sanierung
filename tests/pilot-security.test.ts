@@ -39,6 +39,20 @@ test('protected pilot HTTP security and isolated storage',async()=>{
   const health=await call('/api/health',{Authorization:auth});expect(health.status).toBe(200);expect(JSON.parse(health.body).externalAiEnabled).toBe(false);expect(health.headers['x-robots-tag']).toContain('noindex');expect(health.headers['content-security-policy']).toContain("connect-src 'self'");
   const measurement={version:'RL-CGM-01',runId:'123e4567-e89b-42d3-a456-426614174000',caseId:'X',entries:[{id:'M01',elapsedMs:1200,outcome:'answered',answers:[24],correct:true,modules:['product_twin']},{id:'M02',elapsedMs:2200,outcome:'answered',answers:[47000,56500],correct:true,modules:['scenario_comparison']},{id:'M03',elapsedMs:1000,outcome:'answered',answers:['no'],correct:true,modules:['decision_compass']}],rating:4,status:'completed',totalTaskMs:4400};
   const mh={Authorization:auth,Origin:origin};
+  const hash=(x:string)=>createHash('sha256').update(x).digest('hex');
+  const token='a'.repeat(64), revoke='b'.repeat(64), p1=hash('synthetic-address-one'),p2=hash('synthetic-address-two');
+  const first={proof:p1,iv:'1'.repeat(24),cipher:Buffer.from('synthetic image payload one').toString('base64')};
+  const second={proof:p2,iv:'2'.repeat(24),cipher:Buffer.from('synthetic image payload two').toString('base64')};
+  const setup={tokenHash:hash(token),revokeHash:hash(revoke),...first,alternate:second};
+  const loc='/api/pilot/location-surprise/';
+  expect((await call(loc+'create',{Origin:origin},'POST',setup)).status).toBe(401);
+  expect((await call(loc+'create',mh,'POST',{...setup,alternate:{...second,proof:p1}})).status).toBe(400);
+  expect((await call(loc+'create',mh,'POST',setup)).status).toBe(201);
+  expect((await call(loc+'reveal',mh,'POST',{token,proof:hash('wrong')})).status).toBe(404);
+  for(const image of [first,second]){const result=await call(loc+'reveal',mh,'POST',{token,proof:image.proof});expect(result.status).toBe(200);expect(JSON.parse(result.body).cipher).toBe(image.cipher);expect(JSON.parse(result.body).iv).toBe(image.iv);}
+  expect((await call(loc+'revoke',mh,'POST',{token,revoke})).status).toBe(200);
+  expect((await call(loc+'reveal',mh,'POST',{token,proof:p2})).status).toBe(404);
+
   expect((await call('/api/pilot/mission-results',{Origin:origin},'POST',measurement)).status).toBe(401);
   expect((await call('/api/pilot/mission-results',{Authorization:auth},'POST',measurement)).status).toBe(403);
   expect((await call('/api/pilot/mission-results',mh,'POST',{...measurement,totalTaskMs:1})).status).toBe(400);
