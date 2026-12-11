@@ -167,7 +167,7 @@ try{
    await p.getByRole('checkbox',{name:/Ich stimme der externen GIS-Abfrage zu/}).check();
    await p.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
    await m.getByText('Lokaler Datenstand: Testadresse mit Koordinaten erfasst.',{exact:false}).waitFor();
-   await p.locator('.leaflet-marker-icon').first().waitFor({state:'visible'});
+   await p.locator('.leaflet-overlay-pane svg path.leaflet-interactive').first().waitFor({state:'visible'}); // Building Intelligence uses L.circleMarker, not an image marker.
    assert.equal(geo,1);assert.equal(ctx,1);
    await m.getByRole('radio',{name:'Passender Standortmarker',exact:true}).check();
    await m.getByRole('button',{name:'Antwort abgeben'}).click();
