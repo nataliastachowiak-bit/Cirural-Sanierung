@@ -13,7 +13,7 @@ test('protected pilot HTTP security and isolated storage',async()=>{
  await new Promise<void>(resolve=>listener.close(()=>resolve()));
  const dir=mkdtempSync(join(tmpdir(),'pilot-test-'));const sentinel=join(dir,'workspace.json');writeFileSync(sentinel,'sentinel');
  const origin='https://pilot.example.invalid',password='synthetic-ci-only-password';
- const env={...process.env,PORT:String(port),NODE_ENV:'production',RESOURCELOOP_PILOT:'enabled',RESOURCELOOP_PILOT_ORIGIN:origin,RESOURCELOOP_PILOT_PASSWORD_SHA256:createHash('sha256').update(password).digest('hex'),RESOURCELOOP_EXTERNAL_AI:'disabled',RESOURCELOOP_DATA_DIR:dir};
+ const env={...process.env,PORT:String(port),NODE_ENV:'production',RESOURCELOOP_PILOT:'enabled',RESOURCELOOP_PILOT_ORIGIN:origin,RESOURCELOOP_PILOT_PASSWORD_SHA256:createHash('sha256').update(password).digest('hex'),RESOURCELOOP_EXTERNAL_AI:'disabled',RESOURCELOOP_DATA_DIR:dir,RESOURCELOOP_VALIDATION_SHEET_ID:'',RESOURCELOOP_SHEETS_SERVICE_ACCOUNT_JSON:'',RESOURCELOOP_VALIDATION_REQUIRE_DURABLE:'disabled'};
  const child=spawn(process.execPath,['--import','tsx','server.ts'],{env,stdio:'ignore'});
  const auth='Basic '+Buffer.from('pilot:'+password).toString('base64');
  const call=(path:string,headers:Record<string,string>={},method='GET',payload?:unknown)=>new Promise<{status:number,headers:Record<string,unknown>,body:string}>((resolve,reject)=>{
