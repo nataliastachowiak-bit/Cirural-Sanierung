@@ -181,7 +181,7 @@ try{
    await m.getByRole('radio',{name:/1980: unter anderem Asbestverdacht/}).check();
    await m.getByRole('button',{name:'Antwort abgeben'}).click();
    await p.getByRole('checkbox',{name:'Baujahr unbekannt'}).check();
-   await p.getByText(/UNKNOWN: Bauhistorie und Einbauzeiten/).waitFor();
+   await p.getByRole('status').filter({hasText:'Achtung · Gefahrstoff-Prüfhinweise'}).getByText(/UNKNOWN: Bauhistorie und Einbauzeiten/).waitFor();
    await m.getByRole('radio',{name:/Bauhistorie und Einbauzeiten klären/}).check();
    await m.getByRole('button',{name:'Antwort abgeben'}).click();
    await m.locator('input[name="Bedienbarkeit"]').nth(4).check();
