@@ -80,9 +80,19 @@ try{
  await projectRow.getByRole('button',{name:/^(Aktivieren|Aktiv)$/}).click();
  await page.getByRole('heading',{name:/01 · Building Intelligence/}).waitFor();
  // Force deterministic provider outage and verify UI never invents location.
- await page.route('**/api/geo/geocode',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({status:'UNAVAILABLE',message:'QA09 Offline-Provider – Daten unbekannt'})}));
+ let geoCalls=0;
+ await page.route('**/api/geo/geocode',route=>{
+   geoCalls++;
+   assert.equal(route.request().headers()['x-external-gis-consent'],'confirmed');
+   return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({status:'UNAVAILABLE',message:'QA09 Offline-Provider – Daten unbekannt'})});
+ });
+ await page.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+ await page.getByText('Lokale Gebäudeanalyse ohne externe GIS-Abfrage. Standort bleibt UNKNOWN.',{exact:true}).waitFor();
+ assert.equal(geoCalls,0,'No GIS request without consent');
+ await page.getByRole('checkbox',{name:/Ich stimme der externen GIS-Abfrage zu/}).check();
  await page.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
  await page.getByText('QA09 Offline-Provider – Daten unbekannt',{exact:true}).waitFor();
+ assert.equal(geoCalls,1,'One GIS request after consent');
  await page.getByText(/Fehlende Geodaten werden strikt als UNKNOWN/).waitFor();
  await proof('building-offline');
  await page.unroute('**/api/geo/geocode');
