@@ -53,6 +53,8 @@ function getAiClient(): GoogleGenAI | null {
   });
 }
 
+let pilotLastGeocodeAt = 0;
+const pilotGeoCache = new Map<string, { expires: number; data: unknown }>();
 const GeocodeSchema = z.object({
   street: z.string().trim().min(1).max(200),
   houseNumber: z.string().max(40).optional().default(''),
@@ -124,8 +126,8 @@ async function startServer() {
       res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
       res.setHeader('X-Content-Type-Options','nosniff');
       res.setHeader('X-Frame-Options','DENY');
-      res.setHeader('Referrer-Policy','no-referrer');
-      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
+      res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com https://a.tile.opentopomap.org https://b.tile.opentopomap.org https://c.tile.opentopomap.org https://www.wms.nrw.de; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
       res.setHeader('Vary','Authorization');
       if(req.path==='/health'&&(req.method==='GET'||req.method==='HEAD')){res.status(200).send('OK');return;}
       if(req.get('host')?.toLowerCase()!==pilotOrigin!.host||req.get('x-forwarded-proto')!=='https'){res.status(403).send('Invalid pilot host');return;}
@@ -136,7 +138,11 @@ async function startServer() {
       if(!valid){res.setHeader('WWW-Authenticate','Basic realm="ResourceLoop pilot", charset="UTF-8"');res.status(401).send('Protected synthetic-data pilot');return;}
       const origin=req.get('origin');
       if((origin!==undefined&&origin!==pilotOrigin!.origin)||req.get('sec-fetch-site')==='cross-site'||(!['GET','HEAD','OPTIONS'].includes(req.method)&&origin!==pilotOrigin!.origin)){res.status(403).send('Origin not allowed');return;}
-      if(/^\/api\/(ai|geo|cost)(\/|$)/i.test(req.path)){res.status(503).json({status:'UNKNOWN',error:'External providers disabled in closed pilot'});return;}
+      if(/^\/api\/(ai|cost)(\/|$)/i.test(req.path)){res.status(503).json({status:'UNKNOWN',error:'External providers disabled in closed pilot'});return;}
+      if(/^\/api\/geo(\/|$)/i.test(req.path)){
+        if(req.method!=='POST'||!['/api/geo/geocode','/api/geo/building-context'].includes(req.path)){res.status(503).json({status:'UNKNOWN',error:'GIS route not allowed'});return;}
+        if(req.get('X-External-GIS-Consent')!=='confirmed'){res.status(403).json({status:'UNKNOWN',error:'Explicit GIS consent required'});return;}
+      }
       next();
     });
   }
@@ -284,6 +290,13 @@ async function startServer() {
 
     const { street, houseNumber, postalCode, city, country } = parsed.data;
     const query = [street, houseNumber, postalCode, city, country].filter(Boolean).join(' ');
+    const cacheKey = createHash('sha256').update(query.toLowerCase()).digest('hex');
+    if(PILOT){
+      const cached=pilotGeoCache.get(cacheKey);
+      if(cached && cached.expires>Date.now()){res.json(cached.data);return;}
+      if(Date.now()-pilotLastGeocodeAt<1100){res.status(429).json({status:'UNAVAILABLE',message:'Bitte vor einer weiteren Adressabfrage kurz warten.'});return;}
+      pilotLastGeocodeAt=Date.now();
+    }
     const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=${encodeURIComponent(
       query
     )}`;
@@ -292,10 +305,11 @@ async function startServer() {
       const signal = AbortSignal.timeout(8000);
       const response = await fetch(url, {
         headers: {
-          'User-Agent': 'ResourceLoopAI-Demonstrator/1.0 (circular-renovation-platform)',
+          'User-Agent': 'ResourceLoopAI-Demonstrator/1.0 (https://github.com/nataliastachowiak-bit/Cirural-Sanierung)',
           'Accept-Language': 'de,en',
         },
         signal,
+        redirect: 'error',
       });
 
       if (!response.ok) {
@@ -338,13 +352,15 @@ async function startServer() {
         res.json({ status: 'UNAVAILABLE', source: 'OpenStreetMap Nominatim', matches: [], message: 'Keine gültigen Koordinaten verfügbar.' });
         return;
       }
-      res.json({
+      const result = {
         status: matches.length > 1 ? 'AMBIGUOUS' : 'VERIFIED',
         source: 'OpenStreetMap Nominatim (live)',
         retrievedAt: new Date().toISOString(),
         primary: matches[0],
         matches,
-      });
+      };
+      if(PILOT){if(pilotGeoCache.size>=100)pilotGeoCache.clear();pilotGeoCache.set(cacheKey,{expires:Date.now()+3600000,data:result});}
+      res.json(result);
     } catch (error) {
       res.status(503).json({
         status: 'UNAVAILABLE',
@@ -378,6 +394,7 @@ async function startServer() {
         },
         body: `data=${encodeURIComponent(overpassQuery)}`,
         signal,
+        redirect: 'error',
       });
 
       if (!response.ok) {
