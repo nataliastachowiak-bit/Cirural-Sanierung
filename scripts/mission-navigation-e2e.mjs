@@ -93,6 +93,38 @@ try{
    assert.equal(result.totalTaskMs,result.entries.reduce((n,e)=>n+e.elapsedMs,0));
    assert.equal(errors.length,0,errors.join('; '));
    if(participant){
+    const gis=page.getByRole('region',{name:'GIS Entdeckungsmission'});
+    await gis.waitFor();
+    assert.equal(await gis.getByRole('button',{name:'Adresse suchen'}).count(),0,'GIS needs consent');
+    await gis.getByRole('checkbox').check();
+    let searches=0,tiles=0;
+    await page.route('**/api/participant/gis/geocode',route=>{
+      assert.equal(route.request().headers()['x-external-gis-consent'],'confirmed');
+      assert(route.request().headers()['x-participant-session'],'GIS has own token');
+      searches++;
+      return route.fulfill({json:{status:'VERIFIED',matches:[{displayName:'Synthetisches Testgebäude, Berlin',lat:52.52,lon:13.405}]}});
+    });
+    await page.route('https://tile.openstreetmap.org/**',route=>{
+      tiles++;
+      return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=','base64')});
+    });
+    await gis.getByLabel('Straße',{exact:true}).fill('Teststraße');
+    await gis.getByLabel('Hausnummer',{exact:true}).fill('1');
+    await gis.getByLabel('PLZ',{exact:true}).fill('10115');
+    await gis.getByLabel('Ort',{exact:true}).fill('Berlin');
+    await gis.getByRole('button',{name:'Adresse suchen'}).click();
+    await gis.getByText('Karte geladen.',{exact:true}).waitFor();
+    assert.equal(searches,1);assert(tiles>0,'map tiles requested');
+    const map=gis.locator('[aria-label="Interaktive Standortkarte"]');
+    await map.locator('.leaflet-interactive').waitFor();
+    await gis.getByLabel('Hat die Karte den gesuchten Standort angezeigt?').selectOption('yes');
+    await gis.getByRole('button',{name:'GIS-Feedback erstellen'}).click();
+    assert.deepEqual(JSON.parse(await gis.locator('pre').innerText()),{version:'RL-GIS-01',outcome:'yes',mapLoaded:true});
+    await gis.getByRole('checkbox').uncheck();
+    assert.equal(await map.count(),0,'consent withdrawn removes map');
+    assert.equal(await gis.getByRole('button',{name:'Adresse suchen'}).count(),0);
+    assert.equal(errors.length,0,errors.join('; '));
+    console.log('PASS '+caseId+' GIS consent, fixture address, fixture tiles, marker, feedback and withdrawal; not live provider validation');
     const protectedResponse=await context.request.get(origin+'/api/workspace');
     assert.equal(protectedResponse.status(),401,'participant cannot access protected workspace');
    }

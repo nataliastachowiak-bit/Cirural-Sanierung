@@ -75,6 +75,15 @@ test('protected pilot HTTP security and isolated storage',async()=>{
   expect(a.status).toBe(201);expect(b.status).toBe(201);
   const tokenA=JSON.parse(a.body).token,tokenB=JSON.parse(b.body).token;expect(tokenA).not.toBe(tokenB);
   const ha={Origin:origin,'X-Participant-Session':tokenA},hb={Origin:origin,'X-Participant-Session':tokenB};
+  const gis='/api/participant/gis/geocode';
+  expect(entry.headers['content-security-policy']).toContain('https://tile.openstreetmap.org');
+  expect((await call(gis,{Origin:origin,'X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(403);
+  expect((await call(gis,ha,'POST',{})).status).toBe(403);
+  expect((await call(gis,{...ha,Origin:'https://foreign.invalid','X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(403);
+  const gh={...ha,'X-External-GIS-Consent':'confirmed'};
+  for(let i=0;i<4;i++)expect((await call(gis,gh,'POST',{city:'Berlin',country:'Frankreich'})).status).toBe(400);
+  expect((await call(gis,gh,'POST',{})).status).toBe(429);
+  expect((await call(gis,{...hb,'X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(400);
   const mx={...measurement,runId:'123e4567-e89b-42d3-a456-426614174001'};
   const my={...measurement,runId:'123e4567-e89b-42d3-a456-426614174002',caseId:'Y',entries:measurement.entries.map((e,i)=>i===1?{...e,answers:[48000,57500]}:e)};
   expect((await call('/api/participant/mission-results',{Origin:origin},'POST',mx)).status).toBe(403);

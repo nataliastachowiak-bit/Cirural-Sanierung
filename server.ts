@@ -122,7 +122,7 @@ const CopilotSchema = z.object({
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  const participantSessions = new Map<string,{expires:number;runId?:string}>();
+  const participantSessions = new Map<string,{expires:number;runId?:string;gisRequests?:number}>();
   const participantTTL = 4*60*60*1000;
   let participantWindow=Date.now(),participantStarts=0;
   const purgeParticipants=()=>{for(const [id,p] of participantSessions)if(p.expires<=Date.now())participantSessions.delete(id);};
@@ -140,8 +140,8 @@ async function startServer() {
       // Only the synthetic participant entry and existing compiled assets are public.
       const publicRead=['GET','HEAD'].includes(req.method)&&(req.path==='/participant'||(/^\/assets\/[A-Za-z0-9._-]+\.(js|css|woff2?|png|svg|webp|jpg|jpeg|gif)$/i.test(req.path)&&fs.existsSync(path.join(__dirname,'dist',req.path))));
       if(publicRead){
-        res.setHeader('Referrer-Policy','no-referrer');
-        res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
+        res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
+        res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
         next();return;
       }
       if(req.path.startsWith('/api/participant/')){
@@ -155,9 +155,14 @@ async function startServer() {
           participantSessions.set(token,{expires:Date.now()+participantTTL});
           res.status(201).json({token});return;
         }
-        if(req.path!=='/api/participant/mission-results'){res.status(404).json({error:'Participant route not available'});return;}
+        if(!['/api/participant/mission-results','/api/participant/gis/geocode'].includes(req.path)){res.status(404).json({error:'Participant route not available'});return;}
         const token=req.get('X-Participant-Session')??'',session=participantSessions.get(token);
         if(!session){res.status(403).json({error:'Participant session expired'});return;}
+        if(req.path==='/api/participant/gis/geocode'){
+          if(req.get('X-External-GIS-Consent')!=='confirmed'){res.status(403).json({status:'UNAVAILABLE',message:'Ausdrückliche GIS-Zustimmung erforderlich.'});return;}
+          if((session.gisRequests??0)>=4){res.status(429).json({status:'UNAVAILABLE',message:'Vier Adressabfragen pro Entdeckungsmission erreicht.'});return;}
+          session.gisRequests=(session.gisRequests??0)+1;
+        }
         res.locals.participantSession=session;
         res.locals.participantId=createHash('sha256').update(token).digest('hex');
         next();return;
@@ -193,6 +198,7 @@ async function startServer() {
     next();
   });
   app.use('/api/participant/mission-results',express.json({limit:'16kb'}));
+  app.use('/api/participant/gis/geocode',express.json({limit:'2kb'}));
   app.use(express.json({ limit: '16mb' }));
   if(PILOT){
     mountLocationSurprise(app);
@@ -334,7 +340,9 @@ async function startServer() {
     return res.send(Buffer.from(result.bytes));
   });
 
-  app.post('/api/geo/geocode', async (req: Request, res: Response) => {
+  app.post(['/api/geo/geocode','/api/participant/gis/geocode'], async (req: Request, res: Response) => {
+    const discovery=req.path==='/api/participant/gis/geocode';
+    if(discovery&&(!PILOT||!res.locals.participantSession)){res.status(403).json({status:'UNAVAILABLE',message:'GIS-Testsitzung erforderlich.'});return;}
     const parsed = GeocodeSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Ungültige Adresseingabe', details: parsed.error.flatten() });
@@ -342,6 +350,7 @@ async function startServer() {
     }
 
     const { street, houseNumber, postalCode, city, country } = parsed.data;
+    if(discovery&&(!/^(de|deutschland|germany)$/i.test(country.trim())||!street.trim()||!houseNumber.trim()||!/^\d{5}$/.test(postalCode.trim()))){res.status(400).json({status:'UNAVAILABLE',message:'Bitte öffentliche Gebäudeadresse in Deutschland mit Straße, Hausnummer, PLZ und Ort eingeben.',matches:[]});return;}
     if(houseNumber.trim()&&!street.trim())return res.status(400).json({status:'UNAVAILABLE',message:'Bitte Straße zur Hausnummer eingeben.',matches:[]});
     const query = [[street.trim(),houseNumber.trim()].filter(Boolean).join(' '),[postalCode.trim(),city.trim()].filter(Boolean).join(' '),country.trim()].filter(Boolean).join(', ');
     const cacheKey = createHash('sha256').update(query.toLowerCase()).digest('hex');
