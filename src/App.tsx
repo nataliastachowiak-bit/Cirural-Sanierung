@@ -2,6 +2,7 @@ import {isParticipantMode,participantNav} from './lib/participantMode';
 import { LocationSurpriseSetup, LocationSurpriseLanding, hasLocationInvitation } from './modules/LocationSurprise';
 import React from 'react';
 import { CircularMissionFrame } from './modules/CircularMissionFrame';
+import { BuildingValidationFrame } from './modules/BuildingValidationFrame';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { AppShell } from './components/layout/AppShell';
 import { AiCopilotDrawer } from './components/copilot/AiCopilotDrawer';
@@ -58,7 +59,7 @@ export default function App() {
   return (
     <WorkspaceProvider>
       <AppShell>
-        <CircularMissionFrame><ActiveModuleRouter /></CircularMissionFrame>
+        {window.location.pathname.replace(/\/$/,'')==='/building-validation'?<BuildingValidationFrame/>:<CircularMissionFrame><ActiveModuleRouter /></CircularMissionFrame>}
       </AppShell>
       {!isParticipantMode() && <AiCopilotDrawer />}
     </WorkspaceProvider>
