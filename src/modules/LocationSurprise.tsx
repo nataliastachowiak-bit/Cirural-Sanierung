@@ -17,7 +17,7 @@ const fromBase64=(s:string)=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const codePattern=/^[a-f0-9]{64}$/;
 function invitation(){const p=new URLSearchParams(location.hash.slice(1));const token=p.get('locationInvite')??'',key=p.get('key')??'';return codePattern.test(token)&&codePattern.test(key)?{token,key}:null;}
 
-export function LocationSurprise({parts}:{parts:string[]}){
+export function LocationSurprise({parts,analysisRequest=0}:{parts:string[];analysisRequest?:number}){
   const [invite]=useState(invitation);
   const [image,setImage]=useState('');
   const [status,setStatus]=useState('');
@@ -26,8 +26,8 @@ export function LocationSurprise({parts}:{parts:string[]}){
   const addressKey=address(parts);
   useEffect(()=>{generation.current++;setImage('');setStatus('');return()=>{generation.current++;};},[addressKey]);
   useEffect(()=>()=>{if(image)URL.revokeObjectURL(image);},[image]);
-  if(!invite)return null;
   const reveal=async()=>{
+    if(!invite||!parts.every(p=>p.trim()))return;
     const g=++generation.current;setBusy(true);setImage('');setStatus('');
     try{
       const data=await post('reveal',{token:invite.token,proof:await proof(invite.token,parts)});
@@ -37,6 +37,8 @@ export function LocationSurprise({parts}:{parts:string[]}){
     }catch{if(g===generation.current)setStatus('Für diese Eingabe ist keine gültige persönliche Freigabe verfügbar.');}
     finally{setBusy(false);}
   };
+  useEffect(()=>{if(analysisRequest>0)void reveal();},[analysisRequest]);
+  if(!invite)return null;
   return <section className="rounded-lg border border-[#C6A45A] bg-[#F7F5EF] p-4 space-y-3">
     <h3 className="text-sm font-semibold text-[#063D2F]">Ein besonderer Ort. Ein persönlicher Bezug.</h3>
     <p className="text-xs">Private Standortüberraschung. Die Adresse wird hierfür nicht an GIS-Anbieter übertragen. Bitte nur die vereinbarte Adresse eingeben und hier bestätigen.</p>
@@ -48,7 +50,10 @@ export function LocationSurprise({parts}:{parts:string[]}){
 export function hasLocationInvitation(){return invitation()!==null;}
 
 export function LocationSurpriseSetup(){
-  const [parts,setParts]=useState(['','','','']);
+  const [parts,setParts]=useState(['','','','','Deutschland']);
+  const [alternate,setAlternate]=useState(['','','','','Deutschland']);
+  const [secondFile,setSecondFile]=useState<File|null>(null);
+  const [twoAddresses,setTwoAddresses]=useState(false);
   const [file,setFile]=useState<File|null>(null);
   const [consent,setConsent]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -56,7 +61,7 @@ export function LocationSurpriseSetup(){
   const [link,setLink]=useState('');
   const [credential,setCredential]=useState<{token:string;revoke:string}|null>(null);
   const create=async()=>{
-    if(!file||!consent||!parts.every(p=>p.trim()))return;
+    if(!file||!consent||!parts.every(p=>p.trim())||(twoAddresses&&(!secondFile||!alternate.every(p=>p.trim()))))return;
     setBusy(true);setStatus('');
     let bitmap:ImageBitmap|undefined;
     try{
@@ -70,7 +75,22 @@ export function LocationSurpriseSetup(){
       const token=random(32),revoke=random(32),keyHex=random(32),iv=random(12);
       const key=await crypto.subtle.importKey('raw',bytes(keyHex),{name:'AES-GCM'},false,['encrypt']);
       const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv:bytes(iv)},key,await blob.arrayBuffer());
-      await post('create',{tokenHash:await hash(token),revokeHash:await hash(revoke),proof:await proof(token,[...parts,'Deutschland']),iv,cipher:toBase64(new Uint8Array(cipher))});
+      let second;
+      if(twoAddresses&&secondFile){
+        if(!['image/jpeg','image/png','image/webp'].includes(secondFile.type)||secondFile.size>15*1024*1024)throw Error('Zweites Bild: JPG, PNG oder WebP bis 15 MB.');
+        const bm=await createImageBitmap(secondFile);
+        try{
+          const c=document.createElement('canvas'),scale=Math.min(1,1200/Math.max(bm.width,bm.height));
+          c.width=Math.max(1,Math.round(bm.width*scale));c.height=Math.max(1,Math.round(bm.height*scale));
+          const context=c.getContext('2d');if(!context)throw Error('Bildverarbeitung nicht verfügbar');
+          context.fillStyle='#fff';context.fillRect(0,0,c.width,c.height);context.drawImage(bm,0,0,c.width,c.height);
+          const jpg=await new Promise<Blob>((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Bildfehler')),'image/jpeg',0.83));
+          const iv2=random(12);
+          const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv:bytes(iv2)},key,await jpg.arrayBuffer());
+          second={proof:await proof(token,alternate),iv:iv2,cipher:toBase64(new Uint8Array(encrypted))};
+        }finally{bm.close();}
+      }
+      await post('create',{tokenHash:await hash(token),revokeHash:await hash(revoke),proof:await proof(token,parts),iv,cipher:toBase64(new Uint8Array(cipher)),...(second?{alternate:second}:{})});
       setCredential({token,revoke});setLink(location.origin+'/#locationInvite='+token+'&key='+keyHex);setStatus('Freigabe erstellt: maximal 24 Stunden, endet auch bei Serverneustart.');setFile(null);
     }catch(e){setStatus(e instanceof Error?e.message:'Erstellung fehlgeschlagen.');}
     finally{bitmap?.close();setBusy(false);}
@@ -79,10 +99,12 @@ export function LocationSurpriseSetup(){
   return <main className="min-h-screen bg-[#101714] text-[#F7F5EF] p-6"><section className="mx-auto max-w-xl space-y-4 rounded-lg border border-[#C6A45A] p-6">
     <h1 className="text-xl font-semibold text-[#C6A45A]">Private Standortüberraschung erstellen</h1>
     <p className="text-sm">Separat vom IHK-Test. Foto wird vor der Übertragung im Browser verschlüsselt. Nur ausgewählte Empfänger mit Pilotpasswort, Einladungslink und passender Adresse können es öffnen. Keine private Adresse im normalen GIS analysieren.</p>
-    {['Straße','Hausnummer','PLZ','Stadt'].map((label,i)=><label key={label} className="block text-sm">{label}<input className="block w-full rounded p-2 text-[#101714]" value={parts[i]} onChange={e=>setParts(old=>old.map((v,j)=>i===j?e.target.value:v))}/></label>)}
+    {['Straße','Hausnummer','PLZ','Stadt','Land'].map((label,i)=><label key={label} className="block text-sm">{label}<input className="block w-full rounded p-2 text-[#101714]" value={parts[i]} onChange={e=>setParts(old=>old.map((v,j)=>i===j?e.target.value:v))}/></label>)}
     <label className="block text-sm">Referenzfoto<input className="block" type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={twoAddresses} onChange={e=>setTwoAddresses(e.target.checked)}/>Zweiten Standort mit eigenem Bild ergänzen</label>
+    {twoAddresses&&<fieldset className="space-y-2 border border-[#C6A45A] rounded p-3"><legend>Zweiter Referenzstandort</legend>{['Straße','Hausnummer','PLZ','Stadt','Land'].map((label,i)=><label key={label} className="block text-sm">{label}<input className="block w-full rounded p-2 text-[#101714]" value={alternate[i]} onChange={e=>setAlternate(old=>old.map((v,j)=>i===j?e.target.value:v))}/></label>)}<label className="block text-sm">Zweites Referenzfoto<input className="block" type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setSecondFile(e.target.files?.[0]??null)}/></label></fieldset>}
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Ich möchte das Foto bewusst mit ausgewählten Personen teilen. Empfänger können Kopien anfertigen.</label>
-    <button className="bg-[#063D2F] border border-[#C6A45A] rounded p-2" disabled={busy||!!link||!consent||!file||!parts.every(p=>p.trim())} onClick={create}>Privaten Freigabelink erstellen</button>
+    <button className="bg-[#063D2F] border border-[#C6A45A] rounded p-2" disabled={busy||!!link||!consent||!file||!parts.every(p=>p.trim())||(twoAddresses&&(!secondFile||!alternate.every(p=>p.trim())))} onClick={create}>Privaten Freigabelink erstellen</button>
     {status&&<p role="status">{status}</p>}
     {link&&<><textarea readOnly value={link} className="w-full text-[#101714] rounded p-2" aria-label="Privater Freigabelink"/><button onClick={()=>navigator.clipboard.writeText(link).catch(()=>setStatus('Bitte Link manuell kopieren.'))}>Link kopieren</button><button className="block underline" onClick={revoke}>Freigabe widerrufen</button><p className="text-xs">Diesen Tab für den Widerruf offen lassen. Link nicht öffentlich teilen.</p></>}
   </section></main>;
