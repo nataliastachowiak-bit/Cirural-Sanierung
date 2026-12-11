@@ -1,6 +1,9 @@
 import {confirmExternalAi} from '../lib/aiPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import {HazardWarning} from './HazardWarning';
+import {hazardHints} from '../lib/hazardHints';
+import {LocationMap} from './SimpleRescueMission';
 import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
@@ -11,19 +14,7 @@ function parseConstructionYear(value: string, unknown: boolean): number | null {
   return !unknown && value.trim() !== '' && Number.isInteger(year) && year >= 1000 && year <= new Date().getFullYear() ? year : null;
 }
 
-function pollutantHints(year: number | null): string[] {
-  if (year === null) return ['UNKNOWN: Bauhistorie und Einbauzeiten vor Eingriff klären.'];
-  const hints: string[] = [];
-  if (year <= 1993) hints.push('Asbestverdacht: Baubeginn und betroffene Materialien prüfen.');
-  else if (year <= 1996) hints.push('Asbest: tatsächlichen Baubeginn zum Stichtag 31.10.1993 klären.');
-  if (year < 1996) hints.push('Alte Mineralwolle bei entsprechendem Einbauzeitraum prüfen.');
-  else if (year <= 2000) hints.push('Mineralwolle: Einbauzeitraum und Produktnachweis prüfen (TRGS 521).');
-  if (year < 1949) hints.push('Bleianstriche, PAK und spätere Umbauten prüfen.');
-  else if (year <= 1978) hints.push('PCB, PAK, Holzschutzmittel und alte Beschichtungen materialbezogen prüfen.');
-  else if (year <= 1993) hints.push('Dichtungen, Kleber und Beschichtungen materialbezogen prüfen.');
-  if (year >= 1994) hints.push('Material- und nutzungsspezifische Gefahrstoffprüfung; kein Ausschluss durch Baujahr.');
-  return hints;
-}
+function pollutantHints(year:number|null):string[]{return hazardHints(year).map(h=>h.name+': '+h.action);}
 
 function deriveAgeClassAndMaterials(year: number | null): {
   ageClass: string;
@@ -182,10 +173,10 @@ export const BuildingIntelligenceView: React.FC = () => {
   }
 
   const runBuildingAnalysis = async () => {
+    const parsedYear = parseConstructionYear(yearInput, yearUnknown);
+    if(!yearUnknown&&yearInput.trim()&&parsedYear===null){setGeoStatusMsg('Ungültiges Baujahr. Bitte korrigieren.');return;}
     setAnalyzing(true);
     setGeoStatusMsg(null);
-
-    const parsedYear = parseConstructionYear(yearInput, yearUnknown);
     const typology = deriveAgeClassAndMaterials(parsedYear);
 
     let nextLat: number | null = null;
@@ -482,14 +473,7 @@ export const BuildingIntelligenceView: React.FC = () => {
             </label>
           </div>
 
-          <div role="status" aria-live="polite" className="rounded-md border border-[#C6A45A] bg-[#F7F5EF] p-3 text-xs space-y-2">
-            <div className="flex items-center gap-2 font-semibold text-[#101714]"><AlertTriangle className="w-4 h-4 text-[#9A5B13]" /> Achtung · Gefahrstoff-Prüfhinweise</div>
-            <ul className="list-disc pl-5 text-[#713F12] space-y-1">
-              {pollutantHints(parseConstructionYear(yearInput, yearUnknown)).map(hint => <li key={hint}>{hint}</li>)}
-            </ul>
-            <p>Baujahr ist kein Schadstoffnachweis. Einbauzeit, Umbauten und fachkundige Erkundung vor Eingriff klären. Keine automatische Freigabe.</p>
-            <p>Grundlagen: <a className="underline" href="https://www.baua.de/DE/Themen/Chemikalien-Biostoffe/Gefahrstoffe/Informationsportal-Asbest/FAQ/Asbest-FAQ" target="_blank" rel="noreferrer">BAuA Asbest</a> · <a className="underline" href="https://www.baua.de/DE/Angebote/Regelwerk/TRGS/TRGS" target="_blank" rel="noreferrer">TRGS 521</a></p>
-          </div>
+          <HazardWarning value={yearInput} unknown={yearUnknown}/>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-[#6E8276] mb-1">Gebäudetyp</label>
@@ -644,7 +628,7 @@ export const BuildingIntelligenceView: React.FC = () => {
           </div>
 
           <label className="flex items-start gap-2 text-xs p-3 border rounded bg-[#F7F5EF]"><input type="checkbox" checked={gisConsent} onChange={e => setGisConsent(e.target.checked)} /><span>Ich stimme der externen GIS-Abfrage zu. Adresse und Koordinaten werden an Nominatim und Overpass, Kartenausschnitte und IP-Adresse an die gewählten Kartenanbieter übertragen. Nur öffentliche, nicht vertrauliche Testadressen verwenden. Ohne Zustimmung bleibt die lokale Gebäudeanalyse verfügbar. Zustimmung jederzeit widerrufbar für zukünftige Abfragen.</span></label>
-          {!gisConsent && <p className="text-xs text-[#6E8276]">Karte deaktiviert – bitte GIS-Abfrage ausdrücklich freigeben.</p>}
+          {!gisConsent && <><p className="text-xs text-[#6E8276]">Lokaler synthetischer Lageplan; reale Karte nur nach ausdrücklicher GIS-Einwilligung.</p><LocationMap planning/></>}
           <div
             ref={mapContainerRef}
             className={gisConsent ? "w-full h-[340px] min-h-[340px] lg:flex-1 rounded border border-[#101714]/15 z-10" : "hidden"}

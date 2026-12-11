@@ -1,4 +1,5 @@
 import React from 'react';
+import { SimpleRescueMission } from './modules/SimpleRescueMission';
 import { CircularMissionFrame } from './modules/CircularMissionFrame';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { AppShell } from './components/layout/AppShell';
@@ -50,6 +51,8 @@ const ActiveModuleRouter: React.FC = () => {
 };
 
 export default function App() {
+  const mode=new URLSearchParams(window.location.search).get('mode');
+  if(window.location.pathname.replace(/\/$/,'')==='/circular-mission'&&(mode==='simple'||mode==='photo'))return <SimpleRescueMission/>;
   return (
     <WorkspaceProvider>
       <AppShell>
