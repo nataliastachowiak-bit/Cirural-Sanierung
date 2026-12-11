@@ -39,7 +39,13 @@ jobs:
         run: |
           psql -h localhost -U postgres -d validation_ci -v ON_ERROR_STOP=1 -f db/validation-postgres.sql
           psql -h localhost -U postgres -d validation_ci -v ON_ERROR_STOP=1 -c "ALTER ROLE resourceloop_validation_writer PASSWORD 'local_ci_writer_only';"
+          psql -h localhost -U postgres -d validation_ci -v ON_ERROR_STOP=1 -c "ALTER ROLE resourceloop_validation_review PASSWORD 'local_ci_review_only'; CREATE TABLE public.dg02_isolation_sentinel (id integer); REVOKE ALL ON public.dg02_isolation_sentinel FROM PUBLIC;"
       - name: PostgreSQL integration (disposable CI database only)
         env:
           RESOURCELOOP_VALIDATION_DATABASE_URL: postgresql://resourceloop_validation_writer:local_ci_writer_only@localhost:5432/validation_ci
         run: npx vitest run tests/mission-postgres.integration.test.ts
+      - name: Evidence export, restore and role isolation
+        env:
+          RESOURCELOOP_VALIDATION_REVIEW_DATABASE_URL: postgresql://resourceloop_validation_review:local_ci_review_only@localhost:5432/validation_ci
+          RESOURCELOOP_VALIDATION_RESTORE_CI_URL: postgresql://postgres:local_ci_admin_only@localhost:5432/validation_ci
+        run: npx vitest run tests/validation-evidence.integration.test.ts
