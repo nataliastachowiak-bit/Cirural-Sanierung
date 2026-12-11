@@ -14,24 +14,39 @@ const missions=[
 const choices:Record<string,{id:Choice;label:string}[]>={
 S02:[{id:'repair',label:'Dichtung reparieren und Fenster erhalten'},{id:'replace',label:'Fenster sofort komplett ersetzen'},{id:'discard',label:'Fenster ohne Prüfung entsorgen'}],
 S03:[{id:'check',label:'Nachweis anfordern und Entscheidung offen halten'},{id:'assume',label:'Annehmen, dass alles in Ordnung ist'},{id:'approve',label:'Endgültige Freigabe erteilen'}]};
-function LocationMap({onSelect}:{onSelect:(choice:Choice)=>void}){
-const ref=useRef<HTMLDivElement>(null),mapRef=useRef<L.Map|null>(null),zoneRef=useRef<L.LayerGroup|null>(null),cb=useRef(onSelect);
+type Direction='none'|'north'|'east'|'south'|'west';
+export function LocationMap({onSelect,planning=false}:{onSelect?:(choice:Choice)=>void;planning?:boolean}){
+const ref=useRef<HTMLDivElement>(null),mapRef=useRef<L.Map|null>(null),zoneRef=useRef<L.LayerGroup|null>(null),heritageRef=useRef<L.LayerGroup|null>(null),environmentRef=useRef<L.LayerGroup|null>(null),directionRef=useRef<L.LayerGroup|null>(null),cb=useRef(onSelect);
 cb.current=onSelect;
-const [showZone,setShowZone]=useState(true);
+const [showZone,setShowZone]=useState(true),[showHeritage,setShowHeritage]=useState(planning),[showEnvironment,setShowEnvironment]=useState(planning),[expanded,setExpanded]=useState(planning),[direction,setDirection]=useState<Direction>('none');
 useEffect(()=>{
 if(!ref.current)return;
 const map=L.map(ref.current,{crs:L.CRS.Simple,minZoom:-3,maxZoom:4,attributionControl:false,maxBounds:bounds.pad(.5)});
 mapRef.current=map;
 L.rectangle(bounds,{color:'#c6d1c5',weight:1,fillColor:'#f7f5ef',fillOpacity:1,interactive:false}).addTo(map);
-L.rectangle([[30,35],[75,100]],{color:'#063D2F',weight:3,fillColor:'#a5bcad',fillOpacity:.85}).bindTooltip('Dach / Gebäude').on('click',()=>cb.current('roof')).addTo(map);
-L.polyline([[9,0],[9,140]],{color:'#a9a69a',weight:14}).bindTooltip('Straße / Zufahrt').on('click',()=>cb.current('road')).addTo(map);
-zoneRef.current=L.layerGroup([L.polyline([[30,35],[30,100]],{color:'#C6A45A',weight:12}).bindTooltip('Fassade – Prüfzone',{permanent:true,direction:'bottom'}).on('click',()=>cb.current('facade'))]).addTo(map);
+L.rectangle([[30,35],[75,100]],{color:'#063D2F',weight:3,fillColor:'#a5bcad',fillOpacity:.85}).bindTooltip('Dach / Gebäude').on('click',()=>cb.current?.('roof')).addTo(map);
+L.polyline([[9,0],[9,140]],{color:'#a9a69a',weight:14}).bindTooltip('Straße / Zufahrt').on('click',()=>cb.current?.('road')).addTo(map);
+zoneRef.current=L.layerGroup([L.polyline([[30,35],[30,100]],{color:'#C6A45A',weight:12}).bindTooltip('Fassade – Prüfzone',{permanent:true,direction:'bottom'}).on('click',()=>cb.current?.('facade'))]).addTo(map);
+heritageRef.current=L.layerGroup([
+L.rectangle([[79,104],[91,124]],{color:'#8B5C20',weight:2,fillColor:'#C6A45A',fillOpacity:.6}).bindTooltip('Beispiel-Baudenkmal').bindPopup('Fiktives Baudenkmal: Umgebungsschutz, Sichtbeziehungen und Abstimmung mit Denkmalbehörde prüfen.'),
+L.circle([85,114],{radius:17,color:'#8B5C20',weight:1,dashArray:'5 5',fill:false,interactive:false})
+]);
+environmentRef.current=L.layerGroup([
+L.polygon([[32,3],[86,3],[90,25],[42,28]],{color:'#063D2F',weight:2,fillColor:'#7EA887',fillOpacity:.55}).bindTooltip('Beispiel-Grünfläche').bindPopup('Fiktive Grünfläche: Arten, Biotope, Bodenversiegelung und Baustellenflächen prüfen.'),
+L.polyline([[17,130],[47,125],[70,133],[100,130]],{color:'#477A88',weight:7,opacity:.8}).bindTooltip('Beispiel-Gewässer').bindPopup('Fiktives Gewässer: Wasserrecht, Gewässerrand und Hochwasserinformationen prüfen.')
+]);
+directionRef.current=L.layerGroup().addTo(map);
 map.fitBounds(bounds,{padding:[16,16]});
 const observer=new ResizeObserver(()=>map.invalidateSize());observer.observe(ref.current);
-return()=>{observer.disconnect();map.remove();mapRef.current=null;zoneRef.current=null;};
+return()=>{observer.disconnect();map.remove();mapRef.current=null;zoneRef.current=null;heritageRef.current=null;environmentRef.current=null;directionRef.current=null;};
 },[]);
-useEffect(()=>{const map=mapRef.current,zone=zoneRef.current;if(!map||!zone)return;if(showZone)zone.addTo(map);else map.removeLayer(zone);},[showZone]);
-return <div className="space-y-2"><p className="text-xs">Interaktiver synthetischer Lageplan – keine reale Georeferenz oder externen Kartendienste.</p><div className="flex flex-wrap gap-2"><button className={btn} aria-pressed={showZone} onClick={()=>setShowZone(v=>!v)}>Fassadenebene {showZone?'ausblenden':'einblenden'}</button><button className={btn} onClick={()=>mapRef.current?.fitBounds(bounds,{padding:[16,16]})}>Gesamtansicht</button></div><div ref={ref} aria-label="Interaktiver Lageplan" className="h-[300px] w-full rounded border z-10 bg-[#e8ede7]"/><div className="flex flex-wrap gap-2" aria-label="Alternative Tastaturbedienung"><button className={btn} onClick={()=>onSelect('roof')}>Dach auswählen</button><button className={btn} onClick={()=>onSelect('road')}>Zufahrt auswählen</button><button className={btn} disabled={!showZone} onClick={()=>onSelect('facade')}>Fassade auswählen</button></div></div>;
+useEffect(()=>{const map=mapRef.current;if(!map)return;for(const [layer,visible] of [[zoneRef.current,showZone],[heritageRef.current,expanded&&showHeritage],[environmentRef.current,expanded&&showEnvironment]] as const){if(!layer)continue;if(visible)layer.addTo(map);else map.removeLayer(layer);}},[showZone,showHeritage,showEnvironment,expanded]);
+useEffect(()=>{const layer=directionRef.current;if(!layer)return;layer.clearLayers();if(!expanded||direction==='none')return;
+const outlines:Record<Exclude<Direction,'none'>,L.LatLngBoundsExpression>={north:[[75,55],[94,88]],east:[[42,100],[64,122]],south:[[15,55],[30,88]],west:[[42,15],[64,35]]};
+L.rectangle(outlines[direction],{color:'#101714',weight:3,dashArray:'6 4',fillColor:'#C6A45A',fillOpacity:.3}).bindTooltip('Hypothetischer Anbau',{permanent:true,direction:'center'}).addTo(layer);
+},[direction,expanded]);
+const note=direction==='north'?'Denkmalumfeld und Sichtbeziehungen untersuchen.':direction==='east'?'Gewässernähe, Wasserrecht und Entwässerung untersuchen.':direction==='west'?'Grünfläche, Arten und zusätzliche Versiegelung untersuchen.':direction==='south'?'Zufahrt, Baustellenlogistik und Auswirkungen auf Anwohner untersuchen.':'Wähle eine Richtung, um eine hypothetische Anbaufläche einzublenden.';
+return <div className="space-y-3"><p className="text-xs font-medium text-[#063D2F]">SYNTHETISCHER LAGEPLAN · keine realen Denkmäler, Schutzgebiete oder amtlichen Geodaten</p><div className="flex flex-wrap gap-2"><button className={btn} aria-pressed={showZone} onClick={()=>setShowZone(v=>!v)}>Fassadenebene {showZone?'ausblenden':'einblenden'}</button><button className={btn} onClick={()=>mapRef.current?.fitBounds(bounds,{padding:[16,16]})}>Gesamtansicht</button>{!planning&&<button className={btn} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>Standortumfeld {expanded?'ausblenden':'entdecken'}</button>}</div>{expanded&&<div className="flex flex-wrap gap-2"><button className={btn} aria-pressed={showHeritage} onClick={()=>setShowHeritage(v=>!v)}>Denkmäler {showHeritage?'ausblenden':'einblenden'}</button><button className={btn} aria-pressed={showEnvironment} onClick={()=>setShowEnvironment(v=>!v)}>Umwelt {showEnvironment?'ausblenden':'einblenden'}</button><label className="text-sm font-semibold">Anbaurichtung <select className="rounded border p-2" value={direction} onChange={e=>setDirection(e.target.value as Direction)}><option value="none">Kein Anbau</option><option value="north">Nord</option><option value="east">Ost</option><option value="south">Süd</option><option value="west">West</option></select></label></div>}<div className="relative"><div ref={ref} aria-label="Interaktiver Lageplan" className="h-[340px] w-full rounded border z-10 bg-[#e8ede7]"/><div className="pointer-events-none absolute right-3 top-3 z-20 rounded border border-[#C6A45A] bg-[#101714] px-2 py-1 text-xs text-white">↑ N</div></div>{onSelect&&<div className="flex flex-wrap gap-2" aria-label="Alternative Tastaturbedienung"><button className={btn} onClick={()=>onSelect('roof')}>Dach auswählen</button><button className={btn} onClick={()=>onSelect('road')}>Zufahrt auswählen</button><button className={btn} disabled={!showZone} onClick={()=>onSelect('facade')}>Fassade auswählen</button></div>}{expanded&&<section className="rounded-lg border border-[#C6A45A] p-4 text-sm space-y-2 bg-[#F7F5EF]"><h3 className="font-semibold text-[#063D2F]">Umwelt- und Genehmigungscheck · Vororientierung</h3><p role="status">{note}</p><p><strong>Prüfthemen:</strong> Menschen und Gesundheit, Tiere/Pflanzen/Biodiversität, Fläche/Boden, Wasser, Luft/Klima, Landschaft und kulturelles Erbe.</p><p><strong>UVP-Pflicht: UNKNOWN.</strong> Vorhabenart, Größe, Standort und amtliche Daten fehlen. Keine UVP, keine behördliche Vorprüfung und keine Genehmigung.</p><p className="text-xs">Die dargestellten Zonen und Richtungs-Hinweise sind ausschließlich didaktische Beispiele; sie sind keine gesetzlichen Abstandsgrenzen oder tatsächlichen Konfliktberechnungen.</p></section>}</div>;
 }
 export function SimpleRescueMission(){
 const [pilot,setPilot]=useState<boolean|null>(null),[consent,setConsent]=useState(false),[stage,setStage]=useState<'intro'|'theory'|'running'|'feedback'|'done'>('intro'),[runId,setRunId]=useState(''),[entries,setEntries]=useState<Entry[]>([]),[answer,setAnswer]=useState<Choice|null>(null),[ease,setEase]=useState<number|null>(null),[usefulness,setUsefulness]=useState<number|null>(null),[status,setStatus]=useState<'completed'|'aborted'>('completed'),[receipt,setReceipt]=useState(''),[sending,setSending]=useState(false);
