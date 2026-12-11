@@ -1,3 +1,4 @@
+import {buildValidationWorkbook,validationBackup} from './src/lib/validationExport';
 import {reviewConfigured,listValidationResults,classifyValidationResult} from './src/lib/validationReview';
 import {missionPostgresConfigured,saveMissionToPostgres} from './src/lib/missionPostgres';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
@@ -265,6 +266,26 @@ async function startServer() {
     });
     app.get('/api/pilot/validation/results',async(_req,res)=>{
       try{return res.json(await listValidationResults());}catch{return res.status(503).json({error:'Review data unavailable'});}
+    });
+    app.get('/api/pilot/validation/export.xlsx',async(_req,res)=>{
+      try{
+        const data=await listValidationResults();
+        if(data.truncated)return res.status(409).json({error:'Full export exceeds supported capacity'});
+        const now=new Date().toISOString();
+        const workbook=await buildValidationWorkbook(data.rows,now);
+        res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition','attachment; filename="ResourceLoop-Validation-'+now.slice(0,10)+'.xlsx"');
+        return res.send(workbook);
+      }catch{return res.status(503).json({error:'Export not confirmed'});}
+    });
+    app.get('/api/pilot/validation/backup.json',async(_req,res)=>{
+      try{
+        const data=await listValidationResults();
+        if(data.truncated)return res.status(409).json({error:'Full backup exceeds supported capacity'});
+        const now=new Date().toISOString();
+        res.setHeader('Content-Disposition','attachment; filename="ResourceLoop-Validation-Backup-'+now.slice(0,10)+'.json"');
+        return res.json(validationBackup(data.rows,now));
+      }catch{return res.status(503).json({error:'Backup not confirmed'});}
     });
     app.post('/api/pilot/validation/classify',async(req,res)=>{
       const parsed=z.object({runId:z.string().uuid(),classification:z.enum(['unclassified','selftest','participant'])}).strict().safeParse(req.body);
