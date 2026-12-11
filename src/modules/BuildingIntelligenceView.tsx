@@ -93,6 +93,9 @@ export const BuildingIntelligenceView: React.FC = () => {
   );
   const [renovationHistory, setRenovationHistory] = useState(activeBuilding?.profile.renovationHistoryNote ?? '');
 
+  const [gisConsent, setGisConsent] = useState(false);
+  useEffect(() => { setGisConsent(false); }, [activeProject?.id, activeBuilding?.id]);
+
   // Map Layer toggles
   const [showOsmBase, setShowOsmBase] = useState(true);
   const [showSatellite, setShowSatellite] = useState(false);
@@ -126,7 +129,7 @@ export const BuildingIntelligenceView: React.FC = () => {
 
   useEffect(() => {
     const container = mapContainerRef.current;
-    if (!container || !activeBuilding) return;
+    if (!container || !activeBuilding || !gisConsent) return;
     const lat = activeBuilding.location.latitude;
     const lon = activeBuilding.location.longitude;
     const located = lat != null && lon != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
@@ -168,7 +171,7 @@ export const BuildingIntelligenceView: React.FC = () => {
     };
   }, [activeProject?.id, activeBuilding?.id, activeBuilding?.name, activeBuilding?.location.latitude,
     activeBuilding?.location.longitude, activeBuilding?.location.street, activeBuilding?.location.houseNumber,
-    activeBuilding?.location.postalCode, activeBuilding?.location.city, showSatellite, showNrwAlkisWms, showTopo]);
+    activeBuilding?.location.postalCode, activeBuilding?.location.city, showSatellite, showNrwAlkisWms, showTopo, gisConsent]);
 
   if (!activeProject || !activeBuilding) {
     return (
@@ -195,11 +198,14 @@ export const BuildingIntelligenceView: React.FC = () => {
     let nearbyFeatures: string[] = [];
     let osmBuildingFound = false;
 
-    try {
+    if (!gisConsent) {
+      geocodingStatus = 'UNAVAILABLE';
+      setGeoStatusMsg('Lokale Gebäudeanalyse ohne externe GIS-Abfrage. Standort bleibt UNKNOWN.');
+    } else try {
       const geoRes = await fetch('/api/geo/geocode', {
         signal: AbortSignal.timeout(15000),
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-External-GIS-Consent': 'confirmed' },
         body: JSON.stringify({ street, houseNumber, postalCode, city, country }),
       });
       const geoData = await geoRes.json();
@@ -225,7 +231,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         const ctxRes = await fetch('/api/geo/building-context', {
           signal: AbortSignal.timeout(12000),
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-External-GIS-Consent': 'confirmed' },
           body: JSON.stringify({ lat: nextLat, lon: nextLon }),
         });
         if (ctxRes.ok) {
@@ -637,9 +643,11 @@ export const BuildingIntelligenceView: React.FC = () => {
             </div>
           </div>
 
+          <label className="flex items-start gap-2 text-xs p-3 border rounded bg-[#F7F5EF]"><input type="checkbox" checked={gisConsent} onChange={e => setGisConsent(e.target.checked)} /><span>Ich stimme der externen GIS-Abfrage zu. Adresse und Koordinaten werden an Nominatim und Overpass, Kartenausschnitte und IP-Adresse an die gewählten Kartenanbieter übertragen. Nur öffentliche, nicht vertrauliche Testadressen verwenden. Ohne Zustimmung bleibt die lokale Gebäudeanalyse verfügbar. Zustimmung jederzeit widerrufbar für zukünftige Abfragen.</span></label>
+          {!gisConsent && <p className="text-xs text-[#6E8276]">Karte deaktiviert – bitte GIS-Abfrage ausdrücklich freigeben.</p>}
           <div
             ref={mapContainerRef}
-            className="w-full h-[340px] min-h-[340px] lg:flex-1 rounded border border-[#101714]/15 z-10"
+            className={gisConsent ? "w-full h-[340px] min-h-[340px] lg:flex-1 rounded border border-[#101714]/15 z-10" : "hidden"}
           />
 
           {mapStatus && <p role="status" className="text-xs text-[#9A5B13]">{mapStatus}</p>}
