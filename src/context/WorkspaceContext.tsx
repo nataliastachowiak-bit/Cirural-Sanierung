@@ -1,3 +1,5 @@
+import {createPilotSeed} from '../data/pilotSeed';
+import {isParticipantMode,participantCase} from '../lib/participantMode';
 import {resolveBuildingSelection} from '../lib/workspaceSelection';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createDemoSeed } from '../data/demoSeed';
@@ -70,7 +72,9 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const participant=isParticipantMode();
   const [state, setState] = useState<WorkspaceState>(() => {
+    if(participant)return createPilotSeed(participantCase());
     try {
       const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (cached) {
@@ -90,7 +94,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [copilotOpen, setCopilotOpen] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<'SAVED_LOCAL' | 'SAVING' | 'ERROR'>('SAVED_LOCAL');
   const [hydratedFromServer, setHydratedFromServer] = useState(false);
-  const [pilotMode,setPilotMode]=useState(false);
+  const [pilotMode,setPilotMode]=useState(participant);
   const [pilotResetting,setPilotResetting]=useState(false);
 
   const revision=useRef<string|null>(null);
@@ -102,6 +106,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const restoring=useRef(false);
   // Load before allowing any server writes. A failed read is not an empty workspace.
   useEffect(()=>{
+    if(participant)return;
     let mounted=true;
     (async()=>{
       try{
@@ -122,7 +127,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return()=>{mounted=false;};
   },[]);
   useEffect(()=>{
-    if(!hydratedFromServer)return;
+    if(participant||!hydratedFromServer)return;
     // Keep unsaved changes separate from the shared localStorage cache.
     try{sessionStorage.setItem(LOCAL_STORAGE_KEY+'_draft',JSON.stringify(state));}catch{}
     if(blocked.current||!revision.current)return;
@@ -147,6 +152,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   },[state,hydratedFromServer]);
 
   const restoreWorkspaceBackup=async(id:string)=>{
+    if(participant)throw Error('Keine Server-Speicherung in Teilnehmersitzungen.');
     if(restoring.current||blocked.current||!hydratedFromServer||syncStatus!=='SAVED_LOCAL'||savedState.current!==JSON.stringify(state)||!revision.current)throw Error('Zuerst aktuelle Änderungen speichern oder als JSON sichern.');
     if(!window.confirm('Gesamten Workspace aus dieser Sicherung wiederherstellen? Der aktuelle Serverstand wird vorher gesichert.'))return;
     restoring.current=true;blocked.current=true;++generation.current;
@@ -687,6 +693,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const resetPilotCase=async(caseId:'X'|'Y')=>{
+    if(participant)return;
     if(pilotResetting||restoring.current||blocked.current||!revision.current||syncStatus!=='SAVED_LOCAL')return;
     if(!window.confirm('Pilot '+caseId+' neu starten? Alle bisherigen Eingaben und Entscheidungen dieses Einzeltests werden gelöscht. Bitte Ergebnisse vorher exportieren.'))return;
     restoring.current=true;blocked.current=true;++generation.current;setPilotResetting(true);
@@ -739,7 +746,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     restoreWorkspaceBackup,
   };
 
-  return <WorkspaceContext.Provider value={value}>{pilotMode&&<div className="flex flex-wrap items-center gap-3 p-3 border-b bg-[#F7F5EF] text-[#063D2F]"><strong>Geschützter IHK-Pilot · Nur synthetische Daten</strong><span>Moderierter Einzeltest · keine realen Daten eingeben.</span><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('X')}>Fall X neu starten</button><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('Y')}>Fall Y neu starten</button></div>}{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{children}{restoring.current&&<div className="fixed inset-0 z-[9999] bg-white/80 flex items-center justify-center" role="status">Workspace wird wiederhergestellt…</div>}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={value}>{participant&&<div className="p-3 border-b bg-[#F7F5EF] text-[#063D2F] text-sm"><strong>IHK Rescue Challenge · Eigene Testsitzung</strong> · Nur synthetische Daten · Änderungen bleiben im Tab; Neuladen startet den Test neu.</div>}{pilotMode&&!participant&&<div className="flex flex-wrap items-center gap-3 p-3 border-b bg-[#F7F5EF] text-[#063D2F]"><strong>Geschützter IHK-Pilot · Nur synthetische Daten</strong><span>Moderierter Einzeltest · keine realen Daten eingeben.</span><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('X')}>Fall X neu starten</button><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('Y')}>Fall Y neu starten</button></div>}{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{children}{restoring.current&&<div className="fixed inset-0 z-[9999] bg-white/80 flex items-center justify-center" role="status">Workspace wird wiederhergestellt…</div>}</WorkspaceContext.Provider>;
 };
 
 export function useWorkspace() {
