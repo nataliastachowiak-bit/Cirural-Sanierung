@@ -1,3 +1,4 @@
+import {isParticipantMode,participantNav} from '../../lib/participantMode';
 import React, { useState } from 'react';
 import {
   Building2,
@@ -118,7 +119,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* Navigation Links */}
         <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1" aria-label="Hauptnavigation">
-          {navItems.map((item) => {
+          {navItems.filter(item=>!isParticipantMode()||participantNav.has(item.id)).map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
             return (
@@ -211,7 +212,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </div>
 
             {/* AI Copilot Toggle */}
-            <button
+            {!isParticipantMode() && <button
               type="button"
               onClick={() => setCopilotOpen(!copilotOpen)}
               aria-label={t.topbar.copilot}
@@ -224,7 +225,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             >
               <MessageSquareText className="w-4 h-4 text-[#C6A45A]" />
               <span className="hidden sm:inline">{t.topbar.copilot}</span>
-            </button>
+            </button>}
           </div>
         </header>
 
