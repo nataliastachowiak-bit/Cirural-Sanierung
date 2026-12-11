@@ -170,6 +170,31 @@ async function startServer() {
       fs.rmSync(BACKUP_DIR,{recursive:true,force:true});
       return res.json({ok:true,revision:createHash('sha256').update(raw).digest('hex')});
     });
+    // Anonymous mission measurements are separate from the resettable workspace.
+    // Free Render storage is ephemeral; export results before redeploy/restart.
+    const missionDir=path.join(DATA_DIR,'mission-results');
+    fs.mkdirSync(missionDir,{recursive:true});
+    const missionEntry=z.object({id:z.enum(['M01','M02','M03']),elapsedMs:z.number().int().min(0).max(86400000),outcome:z.enum(['answered','skipped','aborted']),answers:z.array(z.union([z.number().min(0).max(1e9),z.enum(['yes','no'])])).max(2),correct:z.boolean().nullable(),modules:z.array(z.enum(['dashboard','projects','building_intelligence','smart_scanner','product_twin','material_intelligence','decision_compass','scenario_comparison','decision_memory','data_trust','reports','settings'])).max(12)}).strict();
+    const missionSchema=z.object({version:z.literal('RL-CGM-01'),runId:z.string().uuid(),caseId:z.enum(['X','Y']),entries:z.array(missionEntry).min(1).max(3),rating:z.number().int().min(1).max(5).nullable(),status:z.enum(['completed','aborted']),totalTaskMs:z.number().int().min(0).max(259200000)}).strict();
+    app.post('/api/pilot/mission-results',(req,res)=>{
+      const parsed=missionSchema.safeParse(req.body);
+      if(!parsed.success)return res.status(400).json({error:'Invalid mission measurement'});
+      const d=parsed.data;
+      if(d.entries.some((e,i)=>e.id!=='M0'+(i+1)||(e.outcome==='aborted'&&i!==d.entries.length-1))||d.totalTaskMs!==d.entries.reduce((s,e)=>s+e.elapsedMs,0)||(d.status==='completed'&&(d.entries.length!==3||d.entries.some(e=>e.outcome==='aborted')))||(d.status==='aborted'&&d.entries[d.entries.length-1].outcome!=='aborted'))return res.status(400).json({error:'Invalid mission sequence'});
+      for(const [i,e] of d.entries.entries()){
+        if(e.outcome!=='answered'){if(e.answers.length||e.correct!==null)return res.status(400).json({error:'Invalid skipped measurement'});continue;}
+        const a=e.answers;
+        if(i===0?(a.length!==1||typeof a[0]!=='number'):i===1?(a.length!==2||a.some(v=>typeof v!=='number')):(a.length!==1||!['yes','no'].includes(String(a[0]))))return res.status(400).json({error:'Invalid answer'});
+        e.correct=i===0?a[0]===24:i===1?a[0]===(d.caseId==='X'?47000:48000)&&a[1]===(d.caseId==='X'?56500:57500):a[0]==='no';
+      }
+      try{
+        const file=path.join(missionDir,d.runId+'.json');
+        if(fs.existsSync(file)){const previous=JSON.parse(fs.readFileSync(file,'utf8'));if(JSON.stringify(previous.measurement)!==JSON.stringify(d))return res.status(409).json({error:'Measurement ID already used'});return res.json({ok:true});}
+        if(fs.readdirSync(missionDir).length>=1000)return res.status(507).json({error:'Pilot result capacity reached'});
+        fs.writeFileSync(file,JSON.stringify({measurement:d,receivedAt:new Date().toISOString()}),{flag:'wx',mode:0o600});
+        return res.status(201).json({ok:true,storage:'EPHEMERAL'});
+      }catch{return res.status(500).json({error:'Measurement not confirmed'});}
+    });
     app.use('/api/workspace/backups',(_req,res)=>res.json({backups:[]}));
     app.use('/api/workspace/restore',(_req,res)=>res.status(403).json({error:'Restore disabled in pilot'}));
   }
