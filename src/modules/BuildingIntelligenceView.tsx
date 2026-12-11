@@ -6,6 +6,25 @@ import { useWorkspace } from '../context/WorkspaceContext';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import { buildRiskRegister, sameRiskLocation } from '../lib/environmentalRegister';
 
+function parseConstructionYear(value: string, unknown: boolean): number | null {
+  const year = Number(value);
+  return !unknown && value.trim() !== '' && Number.isInteger(year) && year >= 1000 && year <= new Date().getFullYear() ? year : null;
+}
+
+function pollutantHints(year: number | null): string[] {
+  if (year === null) return ['UNKNOWN: Bauhistorie und Einbauzeiten vor Eingriff klären.'];
+  const hints: string[] = [];
+  if (year <= 1993) hints.push('Asbestverdacht: Baubeginn und betroffene Materialien prüfen.');
+  else if (year <= 1996) hints.push('Asbest: tatsächlichen Baubeginn zum Stichtag 31.10.1993 klären.');
+  if (year < 1996) hints.push('Alte Mineralwolle bei entsprechendem Einbauzeitraum prüfen.');
+  else if (year <= 2000) hints.push('Mineralwolle: Einbauzeitraum und Produktnachweis prüfen (TRGS 521).');
+  if (year < 1949) hints.push('Bleianstriche, PAK und spätere Umbauten prüfen.');
+  else if (year <= 1978) hints.push('PCB, PAK, Holzschutzmittel und alte Beschichtungen materialbezogen prüfen.');
+  else if (year <= 1993) hints.push('Dichtungen, Kleber und Beschichtungen materialbezogen prüfen.');
+  if (year >= 1994) hints.push('Material- und nutzungsspezifische Gefahrstoffprüfung; kein Ausschluss durch Baujahr.');
+  return hints;
+}
+
 function deriveAgeClassAndMaterials(year: number | null): {
   ageClass: string;
   materials: string[];
@@ -17,7 +36,7 @@ function deriveAgeClassAndMaterials(year: number | null): {
       ageClass: 'Unbekannt (Baujahr nicht dokumentiert)',
       materials: ['Ohne Baujahr keine verlässliche Typisierung — Vor-Ort-Begehung erforderlich'],
       weaknesses: ['Energetischer Standard unbekannt'],
-      pollutants: ['Schadstoffverdacht grundsätzlich ungeklärt (vor Eingriff prüfen)'],
+      pollutants: pollutantHints(year),
     };
   }
   if (year < 1949) {
@@ -25,7 +44,7 @@ function deriveAgeClassAndMaterials(year: number | null): {
       ageClass: 'Vor 1949 (Gründerzeit / Altbau)',
       materials: ['Vollziegelmauerwerk', 'Kalkmörtel', 'Holzbalkendecken', 'Einfach-/Kastenfenster'],
       weaknesses: ['Ungedämmte Außenwände', 'Undichte Fensteranschlüsse'],
-      pollutants: ['Alte Holzanstriche (Blei), teerhaltige Abdichtungen möglich'],
+      pollutants: pollutantHints(year),
     };
   }
   if (year <= 1978) {
@@ -33,7 +52,7 @@ function deriveAgeClassAndMaterials(year: number | null): {
       ageClass: '1949–1978 (Nachkriegs- / frühe Skelettbauten)',
       materials: ['Stahlbeton-Skelett / Mauerwerk', 'Unthermische Metall-/Holzfenster', 'Frühe Mineralwolle'],
       weaknesses: ['Ausgeprägte Wärmebrücken an Deckenstirnen', 'Hohe Transmissionsverluste'],
-      pollutants: ['Hohes Risiko: Asbest (Faserzement/Kleber), PCB in Fugenmassen, alte KMF (< 2000), PCP im Holz'],
+      pollutants: pollutantHints(year),
     };
   }
   if (year <= 1995) {
@@ -41,14 +60,14 @@ function deriveAgeClassAndMaterials(year: number | null): {
       ageClass: '1979–1995 (2./3. Wärmeschutzverordnung)',
       materials: ['Eloxierte Aluminium-Pfosten-Riegel-Fassaden', '2-fach Isolierverglasung', 'Mineralwolle / Hartschaum'],
       weaknesses: ['Geringe thermische Trennung der Altprofile', 'Gealterte EPDM-Dichtungen'],
-      pollutants: ['Alte Mineralwolle (KMF vor 2000 nach TRGS 521), vereinzelt PCB/Asbest in Dichtmassen'],
+      pollutants: pollutantHints(year),
     };
   }
   return {
     ageClass: 'Ab 1996 (WSchV 95 / EnEV / GEG)',
     materials: ['Thermisch getrennte Metall-/Kunststoffsysteme', 'Wärmeschutzverglasung', 'System-Trockenbau'],
     weaknesses: ['Detailanschlüsse und Sonnenschutz im Bestand prüfen'],
-    pollutants: ['HBCD in XPS/EPS bis 2015 möglich; KMF ab 2000 i. d. R. RAL-geprüft (Nachweis prüfen)'],
+    pollutants: pollutantHints(year),
   };
 }
 
@@ -82,6 +101,7 @@ export const BuildingIntelligenceView: React.FC = () => {
 
   const [analyzing, setAnalyzing] = useState(false);
   const [briefingLoading, setBriefingLoading] = useState(false);
+  const [mapStatus, setMapStatus] = useState<string | null>(null);
   const [geoStatusMsg, setGeoStatusMsg] = useState<string | null>(null);
   const [briefingError, setBriefingError] = useState<string | null>(null);
 
@@ -104,82 +124,51 @@ export const BuildingIntelligenceView: React.FC = () => {
     setRenovationHistory(activeBuilding.profile.renovationHistoryNote ?? '');
   }, [activeBuilding?.id]);
 
-  // Initialize & update Leaflet GIS Map
   useEffect(() => {
-    if (!mapContainerRef.current) return;
-    const lat = activeBuilding?.location.latitude ?? 51.2422;
-    const lon = activeBuilding?.location.longitude ?? 6.7748;
-
-    if (!mapInstanceRef.current) {
-      const map = L.map(mapContainerRef.current, { zoomControl: true }).setView([lat, lon], 17);
-      mapInstanceRef.current = map;
-    } else {
-      mapInstanceRef.current.setView([lat, lon], 17);
-    }
-
-    const map = mapInstanceRef.current;
-    map.eachLayer((layer) => map.removeLayer(layer));
-
-    if (showOsmBase && !showSatellite && !showTopo) {
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenStreetMap-Mitwirkende',
-        maxZoom: 19,
-      }).addTo(map);
-    }
-    if (showTopo) {
-      L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenTopoMap (CC-BY-SA)',
-        maxZoom: 17,
-      }).addTo(map);
-    }
-    if (showSatellite) {
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-        attribution: 'Tiles © Esri',
-        maxZoom: 19,
-      }).addTo(map);
-    }
+    const container = mapContainerRef.current;
+    if (!container || !activeBuilding) return;
+    const lat = activeBuilding.location.latitude;
+    const lon = activeBuilding.location.longitude;
+    const located = lat != null && lon != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    const center: L.LatLngTuple = located ? [lat!, lon!] : [51.1, 10.4];
+    const map = L.map(container, { zoomControl: true }).setView(center, located ? 17 : 6);
+    mapInstanceRef.current = map;
+    setMapStatus(null);
+    const osm = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap-Mitwirkende', maxZoom: 19 });
+    const base = showSatellite ? L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles © Esri', maxZoom: 19 }) : showTopo ? L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenTopoMap (CC-BY-SA)', maxZoom: 17 }) : osm();
+    let fallback = false;
+    base.on('tileerror', () => {
+      if ((showSatellite || showTopo) && !fallback) {
+        fallback = true;
+        map.removeLayer(base);
+        setMapStatus('Gewählter Kartendienst nicht verfügbar. OSM-Ersatzkarte wird geladen.');
+        osm().on('tileerror', () => setMapStatus('Kartendienst nicht erreichbar. Standortdaten bleiben erhalten.')).addTo(map);
+      } else if (!fallback) setMapStatus('Kartendienst nicht erreichbar. Standortdaten bleiben erhalten.');
+    }).addTo(map);
     if (showNrwAlkisWms) {
-      L.tileLayer
-        .wms('https://www.wms.nrw.de/geobasis/wms_nw_alkis', {
-          layers: 'adv_alkis_gebaeude,adv_alkis_flurstuecke',
-          format: 'image/png',
-          transparent: true,
-          attribution: '© GeoBasis NRW (ALKIS Open Data)',
-        })
-        .addTo(map);
+      L.tileLayer.wms('https://www.wms.nrw.de/geobasis/wms_nw_alkis', {
+        layers: 'adv_alkis_gebaeude,adv_alkis_flurstuecke', format: 'image/png',
+        transparent: true, attribution: '© GeoBasis NRW (ALKIS Open Data)',
+      }).on('tileerror', () => setMapStatus('ALKIS-Ebene nicht erreichbar; Grundkarte bleibt sichtbar.')).addTo(map);
     }
-
-    if (activeBuilding?.location.latitude && activeBuilding?.location.longitude) {
-      L.circleMarker([lat, lon], {
-        radius: 9,
-        color: '#063D2F',
-        weight: 3,
-        fillColor: '#C6A45A',
-        fillOpacity: 0.9,
-      })
-        .addTo(map)
-        .bindPopup(
-          `<strong>${activeBuilding.name}</strong><br/>${street} ${houseNumber}, ${postalCode} ${city}`
-        );
+    if (located) {
+      const popup = document.createElement('div');
+      popup.textContent = activeBuilding.name + ' · ' + [activeBuilding.location.street, activeBuilding.location.houseNumber, activeBuilding.location.postalCode, activeBuilding.location.city].join(' ');
+      L.circleMarker(center, { radius: 9, color: '#063D2F', weight: 3, fillColor: '#C6A45A', fillOpacity: 0.9 }).addTo(map).bindPopup(popup);
     }
-  }, [
-    activeBuilding?.id,
-    activeBuilding?.location.latitude,
-    activeBuilding?.location.longitude,
-    showOsmBase,
-    showSatellite,
-    showNrwAlkisWms,
-    showTopo,
-  ]);
-
-  useEffect(() => {
+    const resize = () => map.invalidateSize({ pan: false });
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+    const frame = requestAnimationFrame(resize);
     return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      map.remove();
+      mapInstanceRef.current = null;
     };
-  }, []);
+  }, [activeProject?.id, activeBuilding?.id, activeBuilding?.name, activeBuilding?.location.latitude,
+    activeBuilding?.location.longitude, activeBuilding?.location.street, activeBuilding?.location.houseNumber,
+    activeBuilding?.location.postalCode, activeBuilding?.location.city, showSatellite, showNrwAlkisWms, showTopo]);
 
   if (!activeProject || !activeBuilding) {
     return (
@@ -193,7 +182,7 @@ export const BuildingIntelligenceView: React.FC = () => {
     setAnalyzing(true);
     setGeoStatusMsg(null);
 
-    const parsedYear = yearUnknown || !yearInput ? null : Number(yearInput);
+    const parsedYear = parseConstructionYear(yearInput, yearUnknown);
     const typology = deriveAgeClassAndMaterials(parsedYear);
 
     let nextLat: number | null = null;
@@ -208,6 +197,7 @@ export const BuildingIntelligenceView: React.FC = () => {
 
     try {
       const geoRes = await fetch('/api/geo/geocode', {
+        signal: AbortSignal.timeout(15000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ street, houseNumber, postalCode, city, country }),
@@ -231,7 +221,9 @@ export const BuildingIntelligenceView: React.FC = () => {
 
         // Fetch Overpass building footprint & nearby context
         if (nextLat !== null && nextLon !== null) {
+        try {
         const ctxRes = await fetch('/api/geo/building-context', {
+          signal: AbortSignal.timeout(12000),
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ lat: nextLat, lon: nextLon }),
@@ -242,6 +234,7 @@ export const BuildingIntelligenceView: React.FC = () => {
           nearbyFeatures = ctxData.nearbyFeatures ?? [];
           osmBuildingFound = Boolean(ctxData.buildingFound);
         }
+        } catch { setGeoStatusMsg('Adresse lokalisiert; OSM-Gebäudekontext aktuell nicht verfügbar.'); }
         }
       } else {
         geocodingStatus = 'UNAVAILABLE';
@@ -296,14 +289,14 @@ export const BuildingIntelligenceView: React.FC = () => {
         profile: {
           ...activeBuilding.profile,
           constructionYear: parsedYear,
-          constructionYearUnknown: yearUnknown,
+          constructionYearUnknown: parsedYear === null,
           buildingAgeClass: typology.ageClass,
           buildingType,
           buildingUsage,
           typicalAgeMaterials: typology.materials,
           potentialEnergyWeaknesses: typology.weaknesses,
           potentialPollutantHints: typology.pollutants,
-          renovationHistoryNote: undefined,
+          renovationHistoryNote: renovationHistory,
         },
         ...risks,
         gisLayersSnapshot: {
@@ -483,6 +476,14 @@ export const BuildingIntelligenceView: React.FC = () => {
             </label>
           </div>
 
+          <div role="status" aria-live="polite" className="rounded-md border border-[#C6A45A] bg-[#F7F5EF] p-3 text-xs space-y-2">
+            <div className="flex items-center gap-2 font-semibold text-[#101714]"><AlertTriangle className="w-4 h-4 text-[#9A5B13]" /> Achtung · Gefahrstoff-Prüfhinweise</div>
+            <ul className="list-disc pl-5 text-[#713F12] space-y-1">
+              {pollutantHints(parseConstructionYear(yearInput, yearUnknown)).map(hint => <li key={hint}>{hint}</li>)}
+            </ul>
+            <p>Baujahr ist kein Schadstoffnachweis. Einbauzeit, Umbauten und fachkundige Erkundung vor Eingriff klären. Keine automatische Freigabe.</p>
+            <p>Grundlagen: <a className="underline" href="https://www.baua.de/DE/Themen/Chemikalien-Biostoffe/Gefahrstoffe/Informationsportal-Asbest/FAQ/Asbest-FAQ" target="_blank" rel="noreferrer">BAuA Asbest</a> · <a className="underline" href="https://www.baua.de/DE/Angebote/Regelwerk/TRGS/TRGS" target="_blank" rel="noreferrer">TRGS 521</a></p>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-[#6E8276] mb-1">Gebäudetyp</label>
@@ -638,9 +639,11 @@ export const BuildingIntelligenceView: React.FC = () => {
 
           <div
             ref={mapContainerRef}
-            className="w-full h-[340px] lg:flex-1 rounded border border-[#101714]/15 z-10"
+            className="w-full h-[340px] min-h-[340px] lg:flex-1 rounded border border-[#101714]/15 z-10"
           />
 
+          {mapStatus && <p role="status" className="text-xs text-[#9A5B13]">{mapStatus}</p>}
+          {(activeBuilding.location.latitude == null || activeBuilding.location.longitude == null) && <p className="text-xs text-[#6E8276]">Übersichtskarte · Standort UNKNOWN. Adresse eingeben und Gebäudeanalyse starten.</p>}
           {activeBuilding.gisLayersSnapshot && (
             <div className="text-[11px] text-[#6E8276] flex flex-wrap gap-x-4 gap-y-1">
               <span>
