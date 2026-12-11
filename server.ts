@@ -173,7 +173,10 @@ async function startServer() {
       const valid=idx>=0&&decoded.slice(0,idx)==='pilot'&&timingSafeEqual(createHash('sha256').update(decoded.slice(idx+1)).digest(),Buffer.from(pilotHash,'hex'));
       if(!valid){res.setHeader('WWW-Authenticate','Basic realm="ResourceLoop pilot", charset="UTF-8"');res.status(401).send('Protected synthetic-data pilot');return;}
       const origin=req.get('origin');
-      if((origin!==undefined&&origin!==pilotOrigin!.origin)||req.get('sec-fetch-site')==='cross-site'||(!['GET','HEAD','OPTIONS'].includes(req.method)&&origin!==pilotOrigin!.origin)){res.status(403).send('Origin not allowed');return;}
+      // Allow only authenticated top-level document navigation from external links.
+      // All API requests, subresources and state-changing requests retain the origin gate.
+      const linkedDocument=req.method==='GET'&&['/','/circular-mission'].includes(req.path)&&req.get('sec-fetch-mode')==='navigate'&&req.get('sec-fetch-dest')==='document'&&origin===undefined;
+      if((origin!==undefined&&origin!==pilotOrigin!.origin)||(req.get('sec-fetch-site')==='cross-site'&&!linkedDocument)||(!['GET','HEAD','OPTIONS'].includes(req.method)&&origin!==pilotOrigin!.origin)){res.status(403).send('Origin not allowed');return;}
       if(/^\/api\/(ai|cost)(\/|$)/i.test(req.path)){res.status(503).json({status:'UNKNOWN',error:'External providers disabled in closed pilot'});return;}
       if(/^\/api\/geo(\/|$)/i.test(req.path)){
         if(req.method!=='POST'||!['/api/geo/geocode','/api/geo/building-context'].includes(req.path)){res.status(503).json({status:'UNKNOWN',error:'GIS route not allowed'});return;}

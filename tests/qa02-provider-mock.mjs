@@ -3,8 +3,17 @@ globalThis.fetch=async (input,init)=>{
  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
  if(url.hostname==='nominatim.openstreetmap.org'){
   const street=url.searchParams.get('street')||'';
-  if(url.searchParams.get('countrycodes')!=='de'||url.searchParams.get('postalcode')!=='12345')throw Error('Structured German address parameters missing');
+  const fallback=url.searchParams.get('q');
+  if(url.searchParams.get('countrycodes')!=='de')throw Error('German country restriction missing');
+  if(fallback){
+   if(street||url.searchParams.has('postalcode'))throw Error('Fallback mixes structured and free-text parameters');
+   if(fallback==='Empty 42, 12345 Synthetic test city, Deutschland')return Response.json([]);
+   if(fallback==='Fallback 42, 12345 Synthetic test city, Deutschland')return Response.json([{lat:'51',lon:'8',display_name:'Synthetic fallback fixture',address:{country_code:'de',road:'Fallback',house_number:'42',postcode:'12345',city:'Synthetic test city'}}]);
+   throw Error('Unexpected synthetic fallback');
+  }
+  if(url.searchParams.get('postalcode')!=='12345')throw Error('Structured German address parameters missing');
   const query=street.replace(/^42\s+/,'');
+  if(query==='Fallback')return Response.json([]);
   const match={lat:'51',lon:'8',display_name:'Synthetic fixture',address:{state:'Test',country_code:'de',road:query,house_number:'42',postcode:'12345',city:'Synthetic test city'}};
   if(query==='WrongNumber')return Response.json([{...match,address:{...match.address,house_number:'43'}}]);
   if(query==='WrongCountry')return Response.json([{...match,address:{...match.address,country_code:'pl'}}]);

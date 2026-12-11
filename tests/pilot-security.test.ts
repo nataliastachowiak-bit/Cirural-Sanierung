@@ -28,6 +28,13 @@ test('protected pilot HTTP security and isolated storage',async()=>{
   expect((await call('/api/workspace',{Authorization:auth,Origin:'https://foreign.invalid'})).status).toBe(403);
   expect((await call('/api/workspace',{Authorization:auth},'PUT')).status).toBe(403);
   expect((await call('/api/workspace',{Authorization:auth,'Sec-Fetch-Site':'cross-site'})).status).toBe(403);
+  const navigation={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
+  expect((await call('/',navigation)).status).toBe(401);
+  expect((await call('/',{...navigation,Authorization:auth})).status).toBe(200);
+  expect((await call('/api/workspace',{...navigation,Authorization:auth})).status).toBe(403);
+  expect((await call('/api/pilot/location-surprise/create',{...navigation,Authorization:auth,Origin:'https://foreign.invalid'},'POST',{})).status).toBe(403);
+  expect((await call('/',{...navigation,Authorization:auth,Origin:'https://foreign.invalid'})).status).toBe(403);
+  expect((await call('/',{...navigation,Authorization:auth,'Sec-Fetch-Dest':'iframe'})).status).toBe(403);
   for(const p of ['/api/ai/copilot','/API/AI/copilot','/api/cost/genesis-table','/api/geo/not-allowed'])expect((await call(p,{Authorization:auth,Origin:origin},'POST')).status,p).toBe(503);
   for(const p of ['/api/geo/geocode','/api/geo/building-context']){const denied=await call(p,{Authorization:auth,Origin:origin},'POST');expect(denied.status,p).toBe(403);expect(denied.body).toContain('Explicit GIS consent required');}
   expect((await call('/api/geo/geocode',{Authorization:auth,Origin:origin,'X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(400);

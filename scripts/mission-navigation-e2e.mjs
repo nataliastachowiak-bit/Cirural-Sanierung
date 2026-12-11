@@ -164,6 +164,49 @@ try{
    console.log('PASS two protected tabs: independent edits, reload, local reset, no shared workspace writes');
   }finally{await context.close();}
  };
+
+ const verifyLocationSharing=async()=>{
+  const opts={ignoreHTTPSErrors:true,httpCredentials:{username:'pilot',password}};
+  const owner=await browser.newContext(opts),guest=await browser.newContext(opts);
+  try{
+   const p=await owner.newPage();
+   await p.goto(origin+'/#location-setup');
+   const button=p.getByRole('button',{name:'Privaten Freigabelink erstellen',exact:true});
+   await button.click();
+   await p.getByRole('status').filter({hasText:'Bitte ergänzen:'}).waitFor();
+   const fields=['Straße','Hausnummer','PLZ','Stadt','Land'];
+   const first=['Teststraße','12','12345','Teststadt','Deutschland'],second=['Testweg','34','23456','Testort','Polen'];
+   for(let i=0;i<5;i++)await p.getByLabel(fields[i],{exact:true}).first().fill(first[i]);
+   const fixture=async color=>Buffer.from(await p.evaluate(color=>{const c=document.createElement('canvas');c.width=32;c.height=32;const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,32,32);return c.toDataURL('image/png').split(',')[1];},color),'base64');
+   await p.getByLabel('Referenzfoto',{exact:true}).setInputFiles({name:'one.png',mimeType:'image/png',buffer:await fixture('#ff0000')});
+   await p.getByRole('checkbox',{name:/Zweiten Standort/}).check();
+   for(let i=0;i<5;i++)await p.getByLabel(fields[i],{exact:true}).last().fill(second[i]);
+   await p.getByLabel('Zweites Referenzfoto',{exact:true}).setInputFiles({name:'two.png',mimeType:'image/png',buffer:await fixture('#0000ff')});
+   await p.getByRole('checkbox',{name:/Ich möchte das Foto bewusst/}).check();
+   await button.click();
+   const link=p.getByRole('textbox',{name:'Privater Freigabelink'});
+   await link.waitFor();
+   const q=await guest.newPage();
+   await q.goto(await link.inputValue());
+   const reveal=async(parts)=>{
+    for(let i=0;i<5;i++)await q.getByLabel(['Straße','Hausnummer','PLZ','Ort','Land'][i],{exact:true}).fill(parts[i]);
+    await q.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+    const image=q.getByRole('img',{name:'Persönliches Standort-Referenzbild'});
+    await image.waitFor();
+    return image.evaluate(async img=>{await img.decode();const c=document.createElement('canvas');c.width=1;c.height=1;const ctx=c.getContext('2d');ctx.drawImage(img,0,0,1,1);return Array.from(ctx.getImageData(0,0,1,1).data);});
+   };
+   const red=await reveal(first),blue=await reveal(second);
+   assert(red[0]>200&&red[2]<30,'First image correctly assigned');
+   assert(blue[2]>200&&blue[0]<30,'Second image correctly assigned');
+   await p.getByRole('button',{name:'Freigabe widerrufen'}).click();
+   await p.getByRole('status').filter({hasText:'Freigabe widerrufen'}).waitFor();
+   await q.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+   await q.getByRole('status').filter({hasText:'keine gültige persönliche Freigabe'}).waitFor();
+   assert.equal(await q.getByRole('img',{name:'Persönliches Standort-Referenzbild'}).count(),0);
+   console.log('PASS location sharing: validation, two encrypted images, separate context, correct assignment, revocation');
+  }finally{await owner.close();await guest.close();}
+ };
+ await verifyLocationSharing();
  await verifyIsolatedWorkspaces();
  await run({caseId:'X',participant:false,mobile:false});
  const [x,y]=await Promise.all([run({caseId:'X',participant:true,mobile:false}),run({caseId:'Y',participant:true,mobile:true})]);
