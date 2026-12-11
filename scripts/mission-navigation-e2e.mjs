@@ -28,6 +28,8 @@ try{
  browser=await chromium.launch({headless:true});
  const context=await browser.newContext({ignoreHTTPSErrors:true,httpCredentials:{username:'pilot',password},viewport:{width:1440,height:1000}});
  const page=await context.newPage();
+ await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+ page.on('pageerror',error=>console.error('Browser error:',error.message));
  await page.goto(origin+'/circular-mission');
  await page.getByText('Testfall passend geladen.',{exact:true}).waitFor();
  await page.getByRole('checkbox',{name:/Ich nehme freiwillig teil/}).check();
@@ -38,11 +40,11 @@ try{
   await mission.getByRole('button',{name:'Aufgabe starten',exact:true}).click();
   const button=nav.getByRole('button',{name,exact:true});
   await button.click();
-  assert.equal(await button.getAttribute('aria-current'),'page','active navigation: '+name);
+  await nav.getByRole('button',{name,exact:true}).and(nav.locator('[aria-current="page"]')).waitFor();
  };
  const submit=()=>mission.getByRole('button',{name:'Antwort abgeben',exact:true}).click();
  await open('Product Twin');
- await page.getByText('Nettofläche',{exact:true}).first().waitFor({state:'visible'});
+ await page.getByRole('heading',{name:/Product Twin \/ Resource DNA/}).waitFor({state:'visible'});
  await mission.getByLabel('Nettofläche in m²',{exact:true}).fill('24');
  await submit();
  await open('Szenarienvergleich');
