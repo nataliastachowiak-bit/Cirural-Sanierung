@@ -1,6 +1,9 @@
 import {confirmExternalAi} from '../lib/aiPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import {HazardWarning,parseConstructionYear} from './HazardWarning';
+import {hazardHints} from '../lib/hazardHints';
+import {LocationMap} from './SimpleRescueMission';
 import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
@@ -75,6 +78,8 @@ export const BuildingIntelligenceView: React.FC = () => {
   const [renovationHistory, setRenovationHistory] = useState(activeBuilding?.profile.renovationHistoryNote ?? '');
 
   // Map Layer toggles
+  const [pilotMode,setPilotMode]=useState<boolean|null>(null);
+  useEffect(()=>{let active=true;fetch('/api/health',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(active)setPilotMode(d?d.pilotMode===true:null);}).catch(()=>{});return()=>{active=false;};},[]);
   const [showOsmBase, setShowOsmBase] = useState(true);
   const [showSatellite, setShowSatellite] = useState(false);
   const [showNrwAlkisWms, setShowNrwAlkisWms] = useState(false);
@@ -106,7 +111,7 @@ export const BuildingIntelligenceView: React.FC = () => {
 
   // Initialize & update Leaflet GIS Map
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    if (pilotMode!==false || !mapContainerRef.current) return;
     const lat = activeBuilding?.location.latitude ?? 51.2422;
     const lon = activeBuilding?.location.longitude ?? 6.7748;
 
@@ -163,6 +168,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         );
     }
   }, [
+    pilotMode,
     activeBuilding?.id,
     activeBuilding?.location.latitude,
     activeBuilding?.location.longitude,
@@ -190,10 +196,11 @@ export const BuildingIntelligenceView: React.FC = () => {
   }
 
   const runBuildingAnalysis = async () => {
+    const parsedYear=parseConstructionYear(yearInput,yearUnknown);
+    if(!yearUnknown&&yearInput.trim()&&parsedYear===null){setGeoStatusMsg('Ungültiges Baujahr. Bitte korrigieren.');return;}
+    if(pilotMode===null){setGeoStatusMsg('Testmodus nicht bestätigt. Keine Geo-Abfrage.');return;}
     setAnalyzing(true);
     setGeoStatusMsg(null);
-
-    const parsedYear = yearUnknown || !yearInput ? null : Number(yearInput);
     const typology = deriveAgeClassAndMaterials(parsedYear);
 
     let nextLat: number | null = null;
@@ -207,6 +214,7 @@ export const BuildingIntelligenceView: React.FC = () => {
     let osmBuildingFound = false;
 
     try {
+      if(pilotMode)throw new Error('Pilot: keine externen Geo-Abfragen');
       const geoRes = await fetch('/api/geo/geocode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -251,7 +259,7 @@ export const BuildingIntelligenceView: React.FC = () => {
       }
     } catch {
       geocodingStatus = 'UNAVAILABLE';
-      setGeoStatusMsg('Externe Geo-Schnittstelle nicht erreichbar (Offline/Timeout). Fehlende Daten werden nicht geschätzt.');
+      setGeoStatusMsg(pilotMode?'Geschützter Pilot: synthetische Karte; keine externen Geo-Abfragen.':'Externe Geo-Schnittstelle nicht erreichbar (Offline/Timeout). Fehlende Daten werden nicht geschätzt.');
     }
 
     const nextLocation = { street, houseNumber, postalCode, city, country, latitude: nextLat, longitude: nextLon, geocodingStatus, geocodingSource, ambiguityMatches, stateRegion: nextRegion };
@@ -296,14 +304,14 @@ export const BuildingIntelligenceView: React.FC = () => {
         profile: {
           ...activeBuilding.profile,
           constructionYear: parsedYear,
-          constructionYearUnknown: yearUnknown,
+          constructionYearUnknown: parsedYear===null,
           buildingAgeClass: typology.ageClass,
           buildingType,
           buildingUsage,
           typicalAgeMaterials: typology.materials,
           potentialEnergyWeaknesses: typology.weaknesses,
-          potentialPollutantHints: typology.pollutants,
-          renovationHistoryNote: undefined,
+          potentialPollutantHints: hazardHints(parsedYear).map(h=>h.name+': '+h.action),
+          renovationHistoryNote: renovationHistory,
         },
         ...risks,
         gisLayersSnapshot: {
@@ -330,7 +338,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         body: JSON.stringify({
           language,
           address: 'Nicht übermittelt',
-          constructionYear: yearUnknown || !yearInput ? null : Number(yearInput),
+          constructionYear: parseConstructionYear(yearInput,yearUnknown),
           buildingType,
           buildingUsage,
           geometrySummary: `Grundfläche: ${activeBuilding.geometry.footprintAreaM2 ?? 'UNBEKANNT'} m², Geschosse: ${
@@ -465,6 +473,9 @@ export const BuildingIntelligenceView: React.FC = () => {
               <label className="block text-xs text-[#6E8276] mb-1">Baujahr</label>
               <input
                 type="number"
+                min={1000}
+                max={new Date().getFullYear()}
+                step={1}
                 disabled={yearUnknown}
                 value={yearUnknown ? '' : yearInput}
                 onChange={(e) => setYearInput(e.target.value)}
@@ -483,6 +494,7 @@ export const BuildingIntelligenceView: React.FC = () => {
             </label>
           </div>
 
+          <HazardWarning value={yearInput} unknown={yearUnknown}/>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-[#6E8276] mb-1">Gebäudetyp</label>
@@ -582,7 +594,7 @@ export const BuildingIntelligenceView: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {pilotMode===false&&<div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => {
@@ -633,13 +645,10 @@ export const BuildingIntelligenceView: React.FC = () => {
               >
                 GeoBasis NRW ALKIS (WMS)
               </button>
-            </div>
+            </div>}
           </div>
 
-          <div
-            ref={mapContainerRef}
-            className="w-full h-[340px] lg:flex-1 rounded border border-[#101714]/15 z-10"
-          />
+          {pilotMode===true?<LocationMap planning/>:pilotMode===false?<div ref={mapContainerRef} className="w-full h-[340px] min-h-[340px] rounded border border-[#101714]/15 z-10"/>:<p role="status">Kartenmodus wird geprüft …</p>}
 
           {activeBuilding.gisLayersSnapshot && (
             <div className="text-[11px] text-[#6E8276] flex flex-wrap gap-x-4 gap-y-1">
