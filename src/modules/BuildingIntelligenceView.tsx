@@ -221,7 +221,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         ambiguityMatches = geoData.matches;
         setGeoStatusMsg(
           geoData.status === 'AMBIGUOUS'
-            ? `Mehrdeutige Adresse: ${geoData.matches.length} Treffer gefunden — bitte Koordinaten prüfen.`
+            ? `${geoData.matches.length} mögliche Adresstreffer — bitte Adresse und Koordinaten prüfen.`
             : `Adresse über ${geoData.source} geokodiert.`
         );
 
@@ -380,7 +380,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-semibold text-[#101714]">01 · Building Intelligence</h1>
           <p className="text-sm text-[#6E8276] mt-1">
-            Automatisierte Vorbereitung der Gebäude-, Standort- und Klimarisikoanalyse vor der Bauteilerfassung (Pilotregion NRW).
+            Automatisierte Vorbereitung der Gebäude-, Standort- und Klimarisikoanalyse vor der Bauteilerfassung (Deutschland; ALKIS NRW nur in Nordrhein-Westfalen).
           </p>
         </div>
 
@@ -543,9 +543,9 @@ export const BuildingIntelligenceView: React.FC = () => {
           </div>
 
           {/* Ambiguous Address Picker if Nominatim returned multiple matches */}
-          {activeBuilding.location.ambiguityMatches && activeBuilding.location.ambiguityMatches.length > 1 && (
+          {activeBuilding.location.ambiguityMatches && activeBuilding.location.geocodingStatus === 'AMBIGUOUS' && activeBuilding.location.ambiguityMatches.length > 0 && (
             <div className="p-3 rounded bg-[#FFFBEB] border border-[#D97706]/30 space-y-1.5 text-xs">
-              <div className="font-semibold text-[#9A5B13]">Mehrdeutige Adresstreffer auswählen:</div>
+              <div className="font-semibold text-[#9A5B13]">Nicht exakt bestätigte Adresstreffer – bitte prüfen und auswählen:</div>
               {activeBuilding.location.ambiguityMatches.slice(0, 3).map((m, idx) => (
                 <button
                   key={idx}
