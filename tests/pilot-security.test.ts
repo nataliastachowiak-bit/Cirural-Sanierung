@@ -30,6 +30,15 @@ test('protected pilot HTTP security and isolated storage',async()=>{
   expect((await call('/api/workspace',{Authorization:auth,'Sec-Fetch-Site':'cross-site'})).status).toBe(403);
   for(const p of ['/api/ai/copilot','/API/AI/copilot','/api/geo/geocode','/api/cost/genesis-table'])expect((await call(p,{Authorization:auth,Origin:origin},'POST')).status).toBe(503);
   const health=await call('/api/health',{Authorization:auth});expect(health.status).toBe(200);expect(JSON.parse(health.body).externalAiEnabled).toBe(false);expect(health.headers['x-robots-tag']).toContain('noindex');expect(health.headers['content-security-policy']).toContain("connect-src 'self'");
+  const measurement={version:'RL-CGM-01',runId:'123e4567-e89b-42d3-a456-426614174000',caseId:'X',entries:[{id:'M01',elapsedMs:1200,outcome:'answered',answers:[24],correct:true,modules:['product_twin']},{id:'M02',elapsedMs:2200,outcome:'answered',answers:[47000,56500],correct:true,modules:['scenario_comparison']},{id:'M03',elapsedMs:1000,outcome:'answered',answers:['no'],correct:true,modules:['decision_compass']}],rating:4,status:'completed',totalTaskMs:4400};
+  const mh={Authorization:auth,Origin:origin};
+  expect((await call('/api/pilot/mission-results',{Origin:origin},'POST',measurement)).status).toBe(401);
+  expect((await call('/api/pilot/mission-results',{Authorization:auth},'POST',measurement)).status).toBe(403);
+  expect((await call('/api/pilot/mission-results',mh,'POST',{...measurement,totalTaskMs:1})).status).toBe(400);
+  expect((await call('/api/pilot/mission-results',mh,'POST',{...measurement,email:'example@example.invalid'})).status).toBe(400);
+  expect((await call('/api/pilot/mission-results',mh,'POST',measurement)).status).toBe(201);
+  expect((await call('/api/pilot/mission-results',mh,'POST',measurement)).status).toBe(200);
+  expect((await call('/api/pilot/mission-results',mh,'POST',{...measurement,rating:5})).status).toBe(409);
   const initial=await call('/api/workspace',{Authorization:auth});expect(initial.status).toBe(200);
   const x=JSON.parse(initial.body);expect(x.state.projects[0].name).toBe('IHK SYNTHETIC X');
   const headers={Authorization:auth,Origin:origin,'X-Workspace-Revision':x.revision};
