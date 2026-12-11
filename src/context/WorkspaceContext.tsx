@@ -34,6 +34,7 @@ export type NavSection =
   | 'settings';
 
 const LOCAL_STORAGE_KEY = 'resourceloop_workspace_v1';
+const PILOT_TAB_KEY = 'resourceloop_protected_pilot_tab_v2';
 
 interface WorkspaceContextValue {
   state: WorkspaceState;
@@ -111,7 +112,21 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     (async()=>{
       try{
         const health=await fetch('/api/health',{cache:'no-store'});
-        if(health.ok){const mode=await health.json();if(mounted)setPilotMode(mode.pilotMode===true);}
+        if(!health.ok)throw Error('Pilot mode could not be established');
+        const mode=await health.json();
+        if(!mounted)return;
+        if(typeof mode.pilotMode!=='boolean')throw Error('Invalid mode');
+        setPilotMode(mode.pilotMode);
+        if(mode.pilotMode){
+          let local: WorkspaceState = createPilotSeed('X');
+          try {
+            const raw=sessionStorage.getItem(PILOT_TAB_KEY);
+            if(raw){const parsed=JSON.parse(raw) as WorkspaceState;if(Array.isArray(parsed.projects)&&parsed.projects.length>0&&parsed.projects.every(p=>p.isDemo===true))local=parsed;}
+          } catch { /* Start from synthetic seed if tab data is unreadable. */ }
+          setState(local);
+          setSyncStatus('SAVED_LOCAL');
+          return;
+        }
         const res=await fetch('/api/workspace',{cache:'no-store'});
         if(!res.ok&&res.status!==404)throw Error('Read failed');
         const data=await res.json();
@@ -127,7 +142,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return()=>{mounted=false;};
   },[]);
   useEffect(()=>{
-    if(participant||!hydratedFromServer)return;
+    if(participant||!hydratedFromServer||blocked.current)return;
+    if(pilotMode){
+      try{sessionStorage.setItem(PILOT_TAB_KEY,JSON.stringify(state));setSyncStatus('SAVED_LOCAL');setSyncMessage('');}
+      catch{setSyncStatus('ERROR');setSyncMessage('Testsitzung konnte nicht im Browser gesichert werden. Entwurf vor Neuladen exportieren.');}
+      return;
+    }
     // Keep unsaved changes separate from the shared localStorage cache.
     try{sessionStorage.setItem(LOCAL_STORAGE_KEY+'_draft',JSON.stringify(state));}catch{}
     if(blocked.current||!revision.current)return;
@@ -149,10 +169,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
     },350);
     return()=>clearTimeout(timer);
-  },[state,hydratedFromServer]);
+  },[state,hydratedFromServer,pilotMode]);
 
   const restoreWorkspaceBackup=async(id:string)=>{
-    if(participant)throw Error('Keine Server-Speicherung in Teilnehmersitzungen.');
+    if(participant||pilotMode)throw Error('Keine Wiederherstellung des gemeinsamen Serverstands in isolierten Pilotsitzungen.');
     if(restoring.current||blocked.current||!hydratedFromServer||syncStatus!=='SAVED_LOCAL'||savedState.current!==JSON.stringify(state)||!revision.current)throw Error('Zuerst aktuelle Änderungen speichern oder als JSON sichern.');
     if(!window.confirm('Gesamten Workspace aus dieser Sicherung wiederherstellen? Der aktuelle Serverstand wird vorher gesichert.'))return;
     restoring.current=true;blocked.current=true;++generation.current;
@@ -693,18 +713,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const resetPilotCase=async(caseId:'X'|'Y')=>{
-    if(participant)return;
-    if(pilotResetting||restoring.current||blocked.current||!revision.current||syncStatus!=='SAVED_LOCAL')return;
-    if(!window.confirm('Pilot '+caseId+' neu starten? Alle bisherigen Eingaben und Entscheidungen dieses Einzeltests werden gelöscht. Bitte Ergebnisse vorher exportieren.'))return;
-    restoring.current=true;blocked.current=true;++generation.current;setPilotResetting(true);
+    if(participant||!pilotMode||!hydratedFromServer||pilotResetting)return;
+    if(!window.confirm('Nur diese Testsitzung mit Fall '+caseId+' neu starten? Andere Teilnehmer und gespeicherte Messprotokolle bleiben unverändert.'))return;
+    setPilotResetting(true);
     try{
-      await queue.current;
-      const response=await fetch('/api/pilot/reset',{method:'POST',headers:{'Content-Type':'application/json','X-Workspace-Revision':revision.current!},body:JSON.stringify({confirm:true,caseId})});
-      if(!response.ok)throw Error('Reset failed');
-      localStorage.removeItem(LOCAL_STORAGE_KEY);sessionStorage.removeItem(LOCAL_STORAGE_KEY+'_draft');
+      const next=createPilotSeed(caseId);
+      sessionStorage.setItem(PILOT_TAB_KEY,JSON.stringify(next));
+      setState(next);
+      setSyncStatus('SAVED_LOCAL');
+      setSyncMessage('');
       window.location.reload();
-    }catch{setSyncStatus('ERROR');setSyncMessage('Pilot-Reset nicht bestätigt. Bitte Seite neu laden.');}
-    finally{restoring.current=false;setPilotResetting(false);}
+    }catch{setSyncStatus('ERROR');setSyncMessage('Lokaler Neustart nicht bestätigt. Entwurf sichern.');}
+    finally{setPilotResetting(false);}
   };
   const resetDemoWorkspace = useCallback(() => {
     if(pilotMode)return;
@@ -746,7 +766,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     restoreWorkspaceBackup,
   };
 
-  return <WorkspaceContext.Provider value={value}>{participant&&<div className="p-3 border-b bg-[#F7F5EF] text-[#063D2F] text-sm"><strong>IHK Rescue Challenge · Eigene Testsitzung</strong> · Nur synthetische Daten · Änderungen bleiben im Tab; Neuladen startet den Test neu.</div>}{pilotMode&&!participant&&<div className="flex flex-wrap items-center gap-3 p-3 border-b bg-[#F7F5EF] text-[#063D2F]"><strong>Geschützter IHK-Pilot · Nur synthetische Daten</strong><span>Moderierter Einzeltest · keine realen Daten eingeben.</span><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('X')}>Fall X neu starten</button><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('Y')}>Fall Y neu starten</button></div>}{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{children}{restoring.current&&<div className="fixed inset-0 z-[9999] bg-white/80 flex items-center justify-center" role="status">Workspace wird wiederhergestellt…</div>}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={value}>{participant&&<div className="p-3 border-b bg-[#F7F5EF] text-[#063D2F] text-sm"><strong>IHK Rescue Challenge · Eigene Testsitzung</strong> · Nur synthetische Daten · Änderungen bleiben im Tab; Neuladen startet den Test neu.</div>}{pilotMode&&!participant&&<div className="flex flex-wrap items-center gap-3 p-3 border-b bg-[#F7F5EF] text-[#063D2F]"><strong>Geschützter IHK-Pilot · Nur synthetische Daten</strong><span>Eigene Testsitzung pro Tab · lokal gespeichert · keine vertraulichen Daten eingeben.</span><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('X')}>Fall X neu starten</button><button type="button" className="border rounded px-3 py-1" disabled={pilotResetting||syncStatus!=='SAVED_LOCAL'} onClick={()=>void resetPilotCase('Y')}>Fall Y neu starten</button></div>}{syncMessage&&<div role="alert" className="p-3 bg-[#F7F5EF] text-[#9A5B13] border-b">{syncMessage} <button type="button" className="underline" onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ResourceLoop-Konfliktentwurf.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Entwurf sichern (JSON)</button></div>}{!participant&&!hydratedFromServer?<div role="status" className="p-8 text-sm">Testsitzung wird geladen …</div>:children}{restoring.current&&<div className="fixed inset-0 z-[9999] bg-white/80 flex items-center justify-center" role="status">Workspace wird wiederhergestellt…</div>}</WorkspaceContext.Provider>;
 };
 
 export function useWorkspace() {
