@@ -13,7 +13,7 @@ test('protected pilot HTTP security and isolated storage',async()=>{
  await new Promise<void>(resolve=>listener.close(()=>resolve()));
  const dir=mkdtempSync(join(tmpdir(),'pilot-test-'));const sentinel=join(dir,'workspace.json');writeFileSync(sentinel,'sentinel');
  const origin='https://pilot.example.invalid',password='synthetic-ci-only-password';
- const env={...process.env,PORT:String(port),NODE_ENV:'production',RESOURCELOOP_PILOT:'enabled',RESOURCELOOP_PILOT_ORIGIN:origin,RESOURCELOOP_PILOT_PASSWORD_SHA256:createHash('sha256').update(password).digest('hex'),RESOURCELOOP_EXTERNAL_AI:'disabled',RESOURCELOOP_DATA_DIR:dir,RESOURCELOOP_VALIDATION_SHEET_ID:'',RESOURCELOOP_SHEETS_SERVICE_ACCOUNT_JSON:'',RESOURCELOOP_VALIDATION_REQUIRE_DURABLE:'disabled'};
+ const env={...process.env,PORT:String(port),NODE_ENV:'production',RESOURCELOOP_PILOT:'enabled',RESOURCELOOP_PILOT_ORIGIN:origin,RESOURCELOOP_PILOT_PASSWORD_SHA256:createHash('sha256').update(password).digest('hex'),RESOURCELOOP_EXTERNAL_AI:'disabled',RESOURCELOOP_DATA_DIR:dir,RESOURCELOOP_VALIDATION_SHEET_ID:'',RESOURCELOOP_SHEETS_SERVICE_ACCOUNT_JSON:'',RESOURCELOOP_VALIDATION_DATABASE_URL:'',RESOURCELOOP_VALIDATION_REVIEW_DATABASE_URL:'',RESOURCELOOP_VALIDATION_REVIEW_SHA256:'',RESOURCELOOP_VALIDATION_REQUIRE_DURABLE:'disabled'};
  const child=spawn(process.execPath,['--import','tsx','server.ts'],{env,stdio:'ignore'});
  const auth='Basic '+Buffer.from('pilot:'+password).toString('base64');
  const call=(path:string,headers:Record<string,string>={},method='GET',payload?:unknown)=>new Promise<{status:number,headers:Record<string,unknown>,body:string}>((resolve,reject)=>{
@@ -35,6 +35,11 @@ test('protected pilot HTTP security and isolated storage',async()=>{
    expect((await call(p,{Origin:origin,'X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(401);
    expect((await call(p,{Authorization:auth,Origin:origin,'X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(400);
    expect((await call(p,{Authorization:auth,Origin:'https://foreign.invalid','X-External-GIS-Consent':'confirmed'},'POST',{})).status).toBe(403);
+  }
+  for(const p of ['/validation','/api/pilot/validation/results','/api/pilot/validation/export.xlsx','/api/pilot/validation/backup.json'])expect((await call(p)).status,p).toBe(401);
+  for(const p of ['/api/pilot/validation/results','/api/pilot/validation/export.xlsx','/api/pilot/validation/backup.json']){
+   expect((await call(p,{Authorization:auth})).status,p).toBe(503);
+   expect((await call(p,{Authorization:auth,'Sec-Fetch-Site':'cross-site'})).status,p).toBe(403);
   }
   const health=await call('/api/health',{Authorization:auth});expect(health.status).toBe(200);expect(JSON.parse(health.body).externalAiEnabled).toBe(false);expect(health.headers['x-robots-tag']).toContain('noindex');expect(health.headers['content-security-policy']).toContain("connect-src 'self'");
   const measurement={version:'RL-CGM-01',runId:'123e4567-e89b-42d3-a456-426614174000',caseId:'X',entries:[{id:'M01',elapsedMs:1200,outcome:'answered',answers:[24],correct:true,modules:['product_twin']},{id:'M02',elapsedMs:2200,outcome:'answered',answers:[47000,56500],correct:true,modules:['scenario_comparison']},{id:'M03',elapsedMs:1000,outcome:'answered',answers:['no'],correct:true,modules:['decision_compass']}],rating:4,status:'completed',totalTaskMs:4400};
