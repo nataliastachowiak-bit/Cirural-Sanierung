@@ -1,0 +1,79 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useWorkspace } from '../context/WorkspaceContext';
+
+const VERSION='RL-CGM-01';
+const tasks=[
+ {id:'M01',title:'Resource Detective',question:'Ermittle die gesamte Nettofläche der sechs Fassadenelemente im Testprojekt (m²).',fields:['Nettofläche in m²']},
+ {id:'M02',title:'Circular Strategist',question:'Vergleiche R2 REPAIR/REUSE und R3 REFURBISH. Ermittle die beiden vollständigen Nettokosten in EUR.',fields:['R2 netto in EUR','R3 netto in EUR']},
+ {id:'M03',title:'Decision Guardian',question:'Kann auf Basis der vorliegenden technischen Nachweise eine endgültige fachliche Freigabe erteilt werden?',fields:[]},
+] as const;
+type CaseId='X'|'Y';
+type Outcome='answered'|'skipped'|'aborted';
+type Entry={id:string;elapsedMs:number;outcome:Outcome;answers:(number|string)[];correct:boolean|null;modules:string[]};
+type Result={version:string;runId:string;caseId:CaseId;entries:Entry[];rating:number|null;status:'completed'|'aborted';totalTaskMs:number};
+const btn='rounded-lg px-4 py-2 font-semibold text-sm bg-[#063D2F] text-white disabled:opacity-40';
+const secondary='rounded-lg px-4 py-2 text-sm border border-[#063D2F]/30 disabled:opacity-40';
+const formatTime=(ms:number)=>{const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+function correctAnswer(index:number,caseId:CaseId,answers:(number|string)[]){
+ if(index===0)return answers[0]===24;
+ if(index===1)return answers[0]===(caseId==='X'?47000:48000)&&answers[1]===(caseId==='X'?56500:57500);
+ return answers[0]==='no';
+}
+export function CircularMissionFrame({children}:{children:React.ReactNode}){
+ const {activeProject,activeNav,setActiveNav,syncStatus}=useWorkspace();
+ const [pilot,setPilot]=useState<boolean|null>(null);
+ const isMission=window.location.pathname.replace(/\/$/,'')==='/circular-mission';
+ const [consent,setConsent]=useState(false);
+ const [caseId,setCaseId]=useState<CaseId>('X');
+ const [runId,setRunId]=useState('');
+ const [entries,setEntries]=useState<Entry[]>([]);
+ const [answers,setAnswers]=useState<string[]>([]);
+ const [stage,setStage]=useState<'intro'|'running'|'feedback'|'done'>('intro');
+ const [rating,setRating]=useState<number|null>(null);
+ const [status,setStatus]=useState<'completed'|'aborted'>('completed');
+ const [sending,setSending]=useState(false);
+ const [receipt,setReceipt]=useState('');
+ const [finalResult,setFinalResult]=useState<Result|null>(null);
+ const [copyStatus,setCopyStatus]=useState('');
+ const startRef=useRef(0);
+ const modules=useRef(new Set<string>());
+ const actionLock=useRef(false);
+ const caseMatch=activeProject?.isDemo===true&&activeProject.name===('IHK SYNTHETIC '+caseId);
+ const task=tasks[entries.length];
+ useEffect(()=>{let alive=true;fetch('/api/health',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(alive)setPilot(d?.pilotMode===true);}).catch(()=>{if(alive)setPilot(false);});return()=>{alive=false;};},[]);
+ useEffect(()=>{if(stage==='running')modules.current.add(activeNav);},[activeNav,stage]);
+ useEffect(()=>{if(stage!=='running'&&stage!=='feedback')return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[stage]);
+ const start=()=>{if(!consent||!caseMatch||syncStatus!=='SAVED_LOCAL')return;setRunId(crypto.randomUUID());setEntries([]);setAnswers([]);setActiveNav('dashboard');modules.current=new Set(['dashboard']);startRef.current=performance.now();actionLock.current=false;setStage('running');};
+ const numeric=(s:string)=>s.trim()!==''&&Number.isFinite(Number(s))&&Number(s)>=0&&Number(s)<=1e9;
+ const valid=!!task&&(task.fields.length?task.fields.every((_,i)=>numeric(answers[i]??'')):['yes','no'].includes(answers[0]??''));
+ const finish=(outcome:Outcome)=>{
+  if(stage!=='running'||!task||actionLock.current)return;
+  if(outcome==='answered'&&(!valid||!caseMatch))return;
+  actionLock.current=true;
+  const submitted=outcome==='answered'?(task.fields.length?task.fields.map((_,i)=>Number(answers[i])):[answers[0]]):[];
+  const item:Entry={id:task.id,elapsedMs:Math.max(0,Math.round(performance.now()-startRef.current)),outcome,answers:submitted,correct:outcome==='answered'?correctAnswer(entries.length,caseId,submitted):null,modules:[...modules.current]};
+  const next=[...entries,item];setEntries(next);setAnswers([]);
+  if(outcome==='aborted'||next.length===tasks.length){setStatus(outcome==='aborted'?'aborted':'completed');setStage('feedback');}
+  else{modules.current=new Set([activeNav]);startRef.current=performance.now();}
+  setTimeout(()=>{actionLock.current=false;},0);
+ };
+ const send=async()=>{
+  if(sending)return;
+  const data:Result={version:VERSION,runId,caseId,entries,rating,status,totalTaskMs:entries.reduce((s,e)=>s+e.elapsedMs,0)};
+  setFinalResult(data);setSending(true);setReceipt('');
+  try{const response=await fetch('/api/pilot/mission-results',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});if(!response.ok)throw Error('submission');setReceipt('Messprotokoll übermittelt.');}
+  catch{setReceipt('Übermittlung nicht bestätigt. Bitte das Ergebnis kopieren und der Testleitung geben.');}
+  finally{setSending(false);setStage('done');}
+ };
+ const copy=async()=>{if(!finalResult)return;try{await navigator.clipboard.writeText(JSON.stringify(finalResult,null,2));setCopyStatus('Ergebnis kopiert.');}catch{setCopyStatus('Kopieren nicht möglich. Die Testleitung kann das Protokoll unten markieren.');}};
+ if(!isMission)return <>{pilot&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C6A45A] bg-[#F7F5EF] p-4"><div><strong className="text-[#063D2F]">Circular Game Mission</strong><p className="text-xs">IHK-Nutzervalidierung · automatische Zeitmessung</p></div><a className={btn} href="/circular-mission">Mission öffnen</a></div>}{children}</>;
+ if(pilot!==true)return <p role="status">{pilot===null?'Geschützten Testmodus prüfen …':'Mission nur im geschützten Pilot verfügbar.'}</p>;
+ return <><section aria-label="Circular Game Mission" className="mb-6 rounded-2xl border border-[#C6A45A] bg-white shadow-sm overflow-hidden">
+ <header className="bg-[#063D2F] p-5 text-[#F7F5EF]"><div className="text-xs uppercase tracking-widest text-[#C6A45A]">ResourceLoop AI · IHK Validation</div><h1 className="text-2xl font-semibold">Circular Game Mission</h1><p className="text-sm">Preserve value. Make better decisions.</p></header>
+ <div className="space-y-4 p-5">
+ {stage==='intro'&&<><h2 className="text-lg font-semibold">Deine Mission: Eine Fassade zirkulär sanieren</h2><p>Du bearbeitest drei kurze Aufgaben im echten ResourceLoop-Piloten. Nutze die Navigation, suche die benötigten Informationen und beantworte jede Aufgabe. Bitte ändere keine Projektdaten. Es geht um das Produkt, nicht um deine Leistung.</p><p className="text-sm">Die Zeit startet automatisch mit der Mission und endet beim Absenden, Überspringen oder Abbrechen jeder Aufgabe. Kein Timer muss bedient werden. Die Aufgabenzeit enthält auch Suchzeit und Unterbrechungen. Richtigkeit und ausgelassene Aufgaben werden getrennt erfasst.</p><label className="block text-sm font-medium">Fall laut Testleitung <select className="ml-2 border rounded p-2" value={caseId} onChange={e=>setCaseId(e.target.value as CaseId)}><option value="X">X</option><option value="Y">Y</option></select></label><p className="text-sm">{caseMatch?'Testfall passend geladen.':'Bitte oben den passenden synthetischen Fall neu starten und speichern lassen.'}</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Ich nehme freiwillig teil. Aufgabenzeit, Antworten, besuchte Module, Ergebnis und freiwillige Bewertung werden mit einer zufälligen Test-ID im geschützten Pilot protokolliert. Keine Namen, E-Mail-Adressen oder realen Projektdaten eingeben. Abbruch jederzeit möglich; ein noch nicht übermittelter Test kann verworfen werden.</label><div className="flex flex-wrap gap-2"><button className={btn} disabled={!consent||!caseMatch||syncStatus!=='SAVED_LOCAL'} onClick={start}>Mission starten</button><a className={secondary} href="/">Zur Pilotübersicht</a></div><p className="text-xs text-[#6E8276]">Moderierter Einzeltest · Testleitung erläutert Zweck und Aufbewahrung vor Beginn.</p></>}
+ {stage==='running'&&task&&<><div className="flex justify-between gap-3 text-xs font-semibold"><span>MISSION {entries.length+1} / {tasks.length} · {task.title}</span><span className="text-[#063D2F]">Zeitmessung aktiv</span></div><div className="h-2 rounded bg-[#F7F5EF]" aria-label="Fortschritt"><div className="h-2 rounded bg-[#C6A45A]" style={{width:((entries.length+1)/tasks.length*100)+'%'}}/></div><h2 className="text-lg font-semibold">{task.question}</h2><p className="text-xs text-[#6E8276]">Nutze die Produktansicht unterhalb und die normale Navigation. Keine Daten verändern.</p>{task.fields.length>0?<div className="grid gap-3 sm:grid-cols-2">{task.fields.map((label,i)=><label key={label} className="text-sm font-medium">{label}<input type="number" min="0" max="1000000000" step="any" inputMode="decimal" className="mt-1 block w-full rounded border p-2" value={answers[i]??''} onChange={e=>setAnswers(prev=>{const next=[...prev];next[i]=e.target.value;return next;})}/></label>)}</div>:<fieldset className="flex gap-4"><legend className="sr-only">Fachfreigabe möglich?</legend>{[['yes','Ja'],['no','Nein']].map(([value,label])=><label key={value} className="flex items-center gap-2"><input type="radio" name="mission-answer" checked={answers[0]===value} onChange={()=>setAnswers([value])}/>{label}</label>)}</fieldset>}{!caseMatch&&<p role="alert">Testfall gewechselt. Bitte Mission abbrechen und mit korrektem Fall neu starten.</p>}<div className="flex flex-wrap gap-2"><button className={btn} disabled={!valid||!caseMatch} onClick={()=>finish('answered')}>Antwort abgeben</button><button className={secondary} onClick={()=>finish('skipped')}>Nicht gefunden / überspringen</button><button className={secondary} onClick={()=>finish('aborted')}>Test abbrechen</button></div></>}
+ {stage==='feedback'&&<><h2 className="font-semibold text-lg">Mission beendet – kurzes Feedback</h2><p>Wie hilfreich war ResourceLoop AI für diese Aufgaben? (freiwillig)</p><fieldset className="flex flex-wrap gap-3"><legend className="sr-only">Nutzenbewertung</legend>{[1,2,3,4,5].map(n=><label key={n} className="flex items-center gap-1"><input type="radio" name="rating" checked={rating===n} onChange={()=>setRating(n)}/>{n}</label>)}</fieldset><p className="text-xs">1 = nicht hilfreich · 5 = sehr hilfreich</p><div className="flex flex-wrap gap-2"><button className={btn} onClick={()=>void send()} disabled={sending}>{sending?'Übermittlung …':'Ergebnis übermitteln'}</button><a className={secondary} href="/">Ohne Übermittlung beenden</a></div></>}
+ {stage==='done'&&finalResult&&<><h2 className="text-xl font-semibold">{status==='completed'?'Circular Mission abgeschlossen!':'Mission abgebrochen'}</h2><p role="status">{receipt}</p><div className="grid grid-cols-2 gap-3"><div className="bg-[#F7F5EF] rounded p-3"><strong>Aufgabenzeit</strong><div className="text-xl">{formatTime(finalResult.totalTaskMs)}</div></div><div className="bg-[#F7F5EF] rounded p-3"><strong>Aufgabenerfolg</strong><div className="text-xl">{entries.filter(e=>e.correct===true).length}/{tasks.length}</div></div></div><ul className="text-sm space-y-1">{entries.map(e=><li key={e.id}>{e.id}: {formatTime(e.elapsedMs)} · {e.correct===true?'richtig':e.correct===false?'falsch':e.outcome==='skipped'?'übersprungen':'abgebrochen'}</li>)}</ul><p className="text-sm">Das Ergebnis ist ein Nutzertest, keine fachliche Freigabe. Danke für deine Teilnahme!</p><div className="flex flex-wrap gap-2"><button className={secondary} onClick={()=>void copy()}>Eigenes Messprotokoll kopieren</button>{!receipt.startsWith('Messprotokoll übermittelt')&&<button className={btn} onClick={()=>void send()} disabled={sending}>Erneut übermitteln</button>}<a className={secondary} href="/">Zur Pilotübersicht</a></div><p role="status" className="text-xs">{copyStatus}</p><details className="text-xs"><summary>Eigenes Messprotokoll anzeigen</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify(finalResult,null,2)}</pre></details></>}
+ </div></section>{stage==='running'&&children}</>;
+}
