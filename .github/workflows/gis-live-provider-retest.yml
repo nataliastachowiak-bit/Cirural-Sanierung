@@ -100,6 +100,35 @@ jobs:
            await page.locator('.leaflet-interactive').first().waitFor({timeout:30000});
            assert.equal(geoCalls,1);
            console.log('PASS real public-address lookup and displayed marker');
+           const live=await browser.newContext();
+           const livePage=await live.newPage();
+           const health=await livePage.goto('https://resourceloop-pilot.onrender.com/health',{timeout:90000});
+           assert.equal(health.status(),200);
+           assert.equal((await livePage.locator('body').innerText()).trim(),'OK');
+           console.log('PASS deployed Render public health in Chromium (read-only)');
+           const protectedResponse=await live.request.get('https://resourceloop-pilot.onrender.com/api/health',{timeout:30000});
+           assert.equal(protectedResponse.status(),401);
+           console.log('PASS deployed Render authentication gate (read-only)');
+           await live.close();
+           const csrf=await page.evaluate(async({lat,lon})=>{
+             const res=await fetch('/api/geo/building-context',{method:'POST',headers:{'Content-Type':'application/json','X-External-GIS-Consent':'confirmed'},body:JSON.stringify({lat,lon})});
+             const d=await res.json();return {http:res.status,status:d.osmStatus,message:d.message??'',buildingFound:d.buildingFound??false};
+           },{lat:result.primary.lat,lon:result.primary.lon});
+           console.log('Overpass real provider result',JSON.stringify(csrf));
+           if(csrf.http===200&&['AVAILABLE','PARTIAL'].includes(csrf.status))console.log('PASS Overpass external context response');
+           else {assert.equal(csrf.status,'UNAVAILABLE');console.log('LIMITATION Overpass unavailable; UNKNOWN fallback returned');}
+           for(const [name,host] of [['Satellit','arcgisonline'],['Topografie','opentopomap']]){
+             await page.getByRole('button',{name,exact:true}).click();
+             try{
+               await page.waitForFunction(host=>Array.from(document.querySelectorAll('.leaflet-tile-loaded')).some(el=>el.src.includes(host)),host,{timeout:15000});
+               console.log('PASS real layer '+name);
+             }catch{
+               await page.waitForFunction(()=>Array.from(document.querySelectorAll('.leaflet-tile-loaded')).some(el=>el.src.includes('tile.openstreetmap.org')),undefined,{timeout:15000});
+               console.log('LIMITATION '+name+' provider unavailable; OSM fallback displayed');
+             }
+           }
+           await page.getByRole('button',{name:'OSM Grundriss',exact:true}).click();
+
            await page.setViewportSize({width:390,height:844});
            const mobile=await page.locator('.leaflet-container').boundingBox();assert(mobile&&mobile.height>=340&&mobile.width<=390);
            await page.screenshot({path:'gis-mobile.png',fullPage:true});
