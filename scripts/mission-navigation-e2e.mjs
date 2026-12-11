@@ -132,6 +132,69 @@ try{
    console.log('PASS two protected tabs: independent edits, reload, local reset, no shared workspace writes');
   }finally{await context.close();}
  };
+ const verifyBI=async(mobile)=>{
+  const context=await browser.newContext({ignoreHTTPSErrors:true,httpCredentials:{username:'pilot',password},viewport:mobile?{width:390,height:844}:{width:1440,height:1000},isMobile:mobile,hasTouch:mobile,permissions:['clipboard-read','clipboard-write']});
+  try{
+   const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+   let geo=0,ctx=0,sharedWrites=0,submissions=0;
+   await p.route('**/*',async route=>{
+    const req=route.request(),u=new URL(req.url());
+    if(u.origin!==origin){
+     if(req.resourceType()==='image')return route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=','base64')});
+     return route.abort();
+    }
+    if(u.pathname==='/api/workspace'&&req.method()==='PUT')sharedWrites++;
+    if(u.pathname.includes('mission-results')&&req.method()==='POST')submissions++;
+    if(u.pathname==='/api/geo/geocode'){
+     geo++;assert.equal(req.headers()['x-external-gis-consent'],'confirmed');
+     const d=req.postDataJSON();assert.equal(d.street,'Niederwall');assert.equal(d.houseNumber,'23');assert.equal(d.postalCode,'33602');assert.equal(d.city,'Bielefeld');
+     return route.fulfill({json:{status:'VERIFIED',source:'synthetic browser fixture',primary:{lat:52.02,lon:8.53,state:'Nordrhein-Westfalen'},matches:[]}});
+    }
+    if(u.pathname==='/api/geo/building-context'){ctx++;assert.equal(req.headers()['x-external-gis-consent'],'confirmed');return route.fulfill({json:{buildingFound:false,buildingTags:{},nearbyFeatures:[]}});}
+    return route.continue();
+   });
+   await p.goto(origin+'/building-validation');
+   const m=p.getByRole('region',{name:'Building Intelligence Kurztest'});
+   const start=m.getByRole('button',{name:'Kurztest starten'});
+   await start.waitFor();assert(await start.isDisabled(),'study consent required');
+   await m.getByRole('checkbox',{name:/Ich nehme freiwillig teil/}).check();
+   await start.click();
+   assert(await m.getByRole('button',{name:'Antwort abgeben'}).isDisabled());
+   await p.getByRole('heading',{name:'Gebäude- & Standortdaten'}).waitFor();
+   assert.equal(geo,0);
+   const fields=p.locator('section').filter({has:p.getByRole('heading',{name:'Gebäude- & Standortdaten',exact:true})}).locator('input[type="text"]');
+   for(const [i,v] of ['Niederwall','23','33602','Bielefeld','Deutschland'].entries())await fields.nth(i).fill(v);
+   await p.getByRole('checkbox',{name:/Ich stimme der externen GIS-Abfrage zu/}).check();
+   await p.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+   await m.getByText('Lokaler Datenstand: Testadresse mit Koordinaten erfasst.',{exact:false}).waitFor();
+   await p.locator('.leaflet-marker-icon').first().waitFor({state:'visible'});
+   assert.equal(geo,1);assert.equal(ctx,1);
+   await m.getByRole('radio',{name:'Passender Standortmarker',exact:true}).check();
+   await m.getByRole('button',{name:'Antwort abgeben'}).click();
+   await p.getByRole('checkbox',{name:'Baujahr unbekannt'}).uncheck();
+   await p.getByPlaceholder('z. B. 1984').fill('1980');
+   await p.getByText(/Asbestverdacht: Baubeginn/).waitFor();
+   await p.getByPlaceholder('z. B. 1984').fill('2000');
+   await p.getByText(/Mineralwolle: Einbauzeitraum/).waitFor();
+   assert.equal(await p.getByText(/Asbestverdacht: Baubeginn/).count(),0);
+   await m.getByRole('button',{name:'Hinweis anzeigen'}).click();
+   await m.getByRole('radio',{name:/1980: unter anderem Asbestverdacht/}).check();
+   await m.getByRole('button',{name:'Antwort abgeben'}).click();
+   await p.getByRole('checkbox',{name:'Baujahr unbekannt'}).check();
+   await p.getByText(/UNKNOWN: Bauhistorie und Einbauzeiten/).waitFor();
+   await m.getByRole('radio',{name:/Bauhistorie und Einbauzeiten klären/}).check();
+   await m.getByRole('button',{name:'Antwort abgeben'}).click();
+   await m.locator('input[name="Bedienbarkeit"]').nth(4).check();
+   await m.locator('input[name="Wahrgenommener Nutzen"]').nth(3).check();
+   await m.getByRole('button',{name:'Protokoll anzeigen'}).click();
+   await m.getByText('Eigenes Protokoll anzeigen').click();
+   const data=JSON.parse(await m.locator('pre').innerText());
+   assert.equal(data.version,'RL-BI-01');assert.equal(data.correct,3);assert.equal(data.entries.length,3);assert.equal(data.entries[1].hints,1);assert.equal(data.usability,5);assert.equal(data.utility,4);assert.equal(data.storage,'LOCAL_MANUAL_TRANSFER');assert.equal(data.totalTaskMs,data.entries.reduce((n,e)=>n+e.elapsedMs,0));assert.equal(submissions,0);assert.equal(sharedWrites,0);assert.equal(errors.length,0,errors.join('; '));
+   console.log('PASS BI '+(mobile?'mobile':'desktop')+' mock GIS, marker, dynamic hazard alerts, UNKNOWN, timer, feedback, separate local protocol');
+  }finally{await context.close()}
+ };
+ await verifyBI(false);
+ await verifyBI(true);
  await verifyIsolatedWorkspaces();
  await run({caseId:'X',participant:false,mobile:false});
  const [x,y]=await Promise.all([run({caseId:'X',participant:true,mobile:false}),run({caseId:'Y',participant:true,mobile:true})]);
