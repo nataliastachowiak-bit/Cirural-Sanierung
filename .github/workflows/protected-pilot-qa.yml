@@ -3,12 +3,13 @@ on:
   push:
     branches:
       - pilot/ihk-protected
+      - fix/gis-pilot-isolation-2026-12-11
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   pilot-quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
