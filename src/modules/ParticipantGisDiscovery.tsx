@@ -18,10 +18,10 @@ export function ParticipantGisDiscovery(){
   const observer=new ResizeObserver(()=>map.invalidateSize());observer.observe(mapNode.current);
   return()=>{observer.disconnect();map.remove();};
  },[consent,selected]);
- const revoke=()=>{request.current?.abort();setConsent(false);setSelected(null);setMatches([]);setAddress({street:'',houseNumber:'',postalCode:'',city:''});setBusy(false);setMessage('');setTiles('');setResult('');};
+ const revoke=()=>{request.current?.abort();setConsent(false);setSelected(null);setMatches([]);setAddress({street:'',houseNumber:'',postalCode:'',city:''});setBusy(false);setMessage('');setTiles('');setResult('');setRating('');};
  const search=async(e:React.FormEvent)=>{
   e.preventDefault();if(!consent||busy)return;
-  const ctrl=new AbortController();request.current=ctrl;setBusy(true);setSelected(null);setMatches([]);setTiles('');setMessage('Adresse wird gesucht …');
+  const ctrl=new AbortController();request.current=ctrl;setBusy(true);setRating('');setResult('');setSelected(null);setMatches([]);setTiles('');setMessage('Adresse wird gesucht …');
   try{
    if(!token.current){
     const session=await fetch('/api/participant/session',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:ctrl.signal});const data=await session.json();
@@ -33,7 +33,7 @@ export function ParticipantGisDiscovery(){
    if(ctrl.signal.aborted)return;
    if(response.status===403)token.current='';
    if(!response.ok||!Array.isArray(data.matches)||!data.matches.length){setMessage(data.message||'Keine Adresse gefunden. Bitte Eingabe prüfen.');return;}
-   const valid:Match[]=data.matches.filter((m:Match)=>typeof m.displayName==='string'&&Number.isFinite(m.lat)&&Math.abs(m.lat)<=90&&Number.isFinite(m.lon)&&Math.abs(m.lon)<=180);
+   const valid:Match[]=data.matches.filter((m:Match)=>m&&typeof m.displayName==='string'&&Number.isFinite(m.lat)&&Math.abs(m.lat)<=90&&Number.isFinite(m.lon)&&Math.abs(m.lon)<=180);
    setMatches(valid);
    if(data.status==='VERIFIED'&&valid.length===1){setSelected(valid[0]);setMessage('Adressgenauer Treffer laut OpenStreetMap.');}
    else setMessage(valid.length?'Bitte den passenden Adresstreffer auswählen.':'Keine gültigen Koordinaten verfügbar.');
