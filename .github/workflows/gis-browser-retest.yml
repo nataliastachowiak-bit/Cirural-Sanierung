@@ -1,0 +1,116 @@
+name: GIS isolated browser retest
+on:
+  push:
+    branches:
+      - qa/gis-browser-retest-2026-12-11
+permissions:
+  contents: read
+jobs:
+  gis-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Isolated protected pilot browser test
+        run: |
+          cat > scripts/gis-browser-retest.mjs <<'EOF'
+          import assert from 'node:assert/strict';
+          import {spawn,execFileSync} from 'node:child_process';
+          import {createHash} from 'node:crypto';
+          import {createServer as createHttps} from 'node:https';
+          import {request} from 'node:http';
+          import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+          import {tmpdir} from 'node:os';
+          import {join} from 'node:path';
+          import {chromium} from 'playwright';
+          
+          const dir=mkdtempSync(join(tmpdir(),'resourceloop-nav-'));
+          const password='synthetic-ci-only-password';
+          const origin='https://127.0.0.1:3443';
+          const backend=3100;
+          const key=join(dir,'key.pem'),cert=join(dir,'cert.pem');
+          execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-keyout',key,'-out',cert],{stdio:'ignore'});
+          const server=spawn(process.execPath,['--import','tsx','server.ts'],{env:{...process.env,PORT:String(backend),NODE_ENV:'production',RESOURCELOOP_PILOT:'enabled',RESOURCELOOP_PILOT_ORIGIN:origin,RESOURCELOOP_PILOT_PASSWORD_SHA256:createHash('sha256').update(password).digest('hex'),RESOURCELOOP_EXTERNAL_AI:'disabled',RESOURCELOOP_VALIDATION_SHEET_ID:'',RESOURCELOOP_SHEETS_SERVICE_ACCOUNT_JSON:''},stdio:'inherit'});
+          const proxy=createHttps({key:readFileSync(key),cert:readFileSync(cert)},(req,res)=>{
+           const upstream=request({hostname:'127.0.0.1',port:backend,path:req.url,method:req.method,headers:{...req.headers,'x-forwarded-proto':'https'}},r=>{res.writeHead(r.statusCode??500,r.headers);r.pipe(res);});
+           upstream.on('error',()=>{res.writeHead(502);res.end();});req.pipe(upstream);
+          });
+          let browser;
+          try{
+           await new Promise(resolve=>proxy.listen(3443,'127.0.0.1',resolve));
+           let ready=false;
+           for(let i=0;i<80;i++){try{ready=(await fetch('http://127.0.0.1:'+backend+'/health')).ok;if(ready)break;}catch{}await new Promise(r=>setTimeout(r,250));}
+           assert(ready,'isolated pilot starts');
+           browser=await chromium.launch({headless:true});
+           const context=await browser.newContext({ignoreHTTPSErrors:true,httpCredentials:{username:'pilot',password},viewport:{width:1440,height:1000}});
+           const page=await context.newPage();
+           const errors=[];
+           page.on('pageerror',e=>errors.push(e.message));
+           let geoCalls=0, tileCalls=0;
+           const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII=','base64');
+           await page.route(/https:\/\/(tile\.openstreetmap\.org|[abc]\.tile\.opentopomap\.org|server\.arcgisonline\.com)\//,async route=>{tileCalls++;await route.fulfill({status:200,contentType:'image/png',body:png});});
+           await page.route('**/api/geo/geocode',async route=>{
+            geoCalls++;assert.equal(route.request().headers()['x-external-gis-consent'],'confirmed');
+            const data=route.request().postDataJSON(); assert.equal(data.city,'Bielefeld');
+            await route.fulfill({json:{status:'VERIFIED',source:'Synthetic QA fixture',primary:{lat:52.02,lon:8.53,state:'NRW'},matches:[]}});
+           });
+           await page.route('**/api/geo/building-context',async route=>{
+            assert.equal(route.request().headers()['x-external-gis-consent'],'confirmed');
+            await route.fulfill({json:{buildingTags:{},nearbyFeatures:[],buildingFound:false}});
+           });
+           await page.goto(origin);
+           await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'Building Intelligence',exact:true}).click();
+           await page.getByText('Karte deaktiviert – bitte GIS-Abfrage ausdrücklich freigeben.').waitFor();
+           assert.equal(tileCalls,0); assert.equal(geoCalls,0);
+           const unknown=page.getByRole('checkbox',{name:'Baujahr unbekannt'});
+           const year=page.getByPlaceholder('z. B. 1984');
+           await unknown.uncheck(); await year.fill('1972');
+           await page.getByText('Asbestverdacht: Baubeginn und betroffene Materialien prüfen.',{exact:true}).first().waitFor();
+           await year.fill('1995'); await page.getByText('Asbest: tatsächlichen Baubeginn zum Stichtag 31.10.1993 klären.',{exact:true}).first().waitFor();
+           await unknown.check(); await page.getByText('UNKNOWN: Bauhistorie und Einbauzeiten vor Eingriff klären.',{exact:true}).first().waitFor();
+           console.log('PASS immediate year alerts / UNKNOWN, no GIS without consent');
+           const consent=page.getByRole('checkbox',{name:/Ich stimme der externen GIS-Abfrage zu/});
+           await consent.check();
+           await page.locator('.leaflet-container').waitFor();
+           await page.waitForFunction(()=>document.querySelector('.leaflet-tile-loaded'));
+           assert(tileCalls>0);
+           const box=await page.locator('.leaflet-container').boundingBox();assert(box&&box.height>=340);
+           await page.getByRole('button',{name:'Satellit',exact:true}).click();
+           await page.waitForFunction(()=>Array.from(document.querySelectorAll('.leaflet-tile-loaded')).some(el=>el.src.includes('arcgisonline')));
+           await page.getByRole('button',{name:'Topografie',exact:true}).click();
+           await page.waitForFunction(()=>Array.from(document.querySelectorAll('.leaflet-tile-loaded')).some(el=>el.src.includes('opentopomap')));
+           await page.getByRole('button',{name:'OSM Grundriss',exact:true}).click();
+           const section=page.locator('section').filter({has:page.getByRole('heading',{name:'Gebäude- & Standortdaten'})});
+           await section.locator('input[type=text]').nth(3).fill('Bielefeld');
+           await page.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+           await page.getByText(/52\.02000, 8\.53000/).waitFor();
+           assert.equal(geoCalls,1);
+           await page.locator('.leaflet-interactive').first().waitFor();
+           await page.setViewportSize({width:390,height:844});
+           const mobile=await page.locator('.leaflet-container').boundingBox();assert(mobile&&mobile.height>=340&&mobile.width<=390);
+           await page.screenshot({path:'gis-mobile.png',fullPage:true});
+           await consent.uncheck();await page.getByText('Karte deaktiviert – bitte GIS-Abfrage ausdrücklich freigeben.').waitFor();
+           assert.equal(await page.locator('.leaflet-container').count(),0);
+           assert.deepEqual(errors,[]);
+           console.log('PASS browser GIS consent, tiles, layer switches, synthetic geocode marker, mobile, revoke. External providers mocked; no production data touched.');
+          }finally{
+           await browser?.close();
+           proxy.close();
+           server.kill();
+           rmSync(dir,{recursive:true,force:true});
+          }
+          
+          EOF
+          node scripts/gis-browser-retest.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gis-browser-evidence
+          path: gis-mobile.png
+          if-no-files-found: warn
