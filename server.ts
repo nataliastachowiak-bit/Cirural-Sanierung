@@ -122,6 +122,10 @@ const CopilotSchema = z.object({
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  const participantSessions = new Map<string,{expires:number;runId?:string}>();
+  const participantTTL = 4*60*60*1000;
+  let participantWindow=Date.now(),participantStarts=0;
+  const purgeParticipants=()=>{for(const [id,p] of participantSessions)if(p.expires<=Date.now())participantSessions.delete(id);};
   if(PILOT){
     app.use((req,res,next)=>{
       res.setHeader('Cache-Control','private, no-store');
@@ -133,6 +137,31 @@ async function startServer() {
       res.setHeader('Vary','Authorization');
       if(req.path==='/health'&&(req.method==='GET'||req.method==='HEAD')){res.status(200).send('OK');return;}
       if(req.get('host')?.toLowerCase()!==pilotOrigin!.host||req.get('x-forwarded-proto')!=='https'){res.status(403).send('Invalid pilot host');return;}
+      // Only the synthetic participant entry and existing compiled assets are public.
+      const publicRead=['GET','HEAD'].includes(req.method)&&(req.path==='/participant'||(/^\/assets\/[A-Za-z0-9._-]+\.(js|css|woff2?|png|svg|webp|jpg|jpeg|gif)$/i.test(req.path)&&fs.existsSync(path.join(__dirname,'dist',req.path))));
+      if(publicRead){
+        res.setHeader('Referrer-Policy','no-referrer');
+        res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
+        next();return;
+      }
+      if(req.path.startsWith('/api/participant/')){
+        if(req.method!=='POST'||req.get('origin')!==pilotOrigin!.origin||req.get('sec-fetch-site')==='cross-site'){res.status(403).json({error:'Participant origin not allowed'});return;}
+        purgeParticipants();
+        if(req.path==='/api/participant/session'){
+          if(Date.now()-participantWindow>=60000){participantWindow=Date.now();participantStarts=0;}
+          if(participantSessions.size>=200||participantStarts>=20){res.status(429).json({error:'Participant capacity reached'});return;}
+          participantStarts++;
+          const token=randomUUID()+randomUUID();
+          participantSessions.set(token,{expires:Date.now()+participantTTL});
+          res.status(201).json({token});return;
+        }
+        if(req.path!=='/api/participant/mission-results'){res.status(404).json({error:'Participant route not available'});return;}
+        const token=req.get('X-Participant-Session')??'',session=participantSessions.get(token);
+        if(!session){res.status(403).json({error:'Participant session expired'});return;}
+        res.locals.participantSession=session;
+        res.locals.participantId=createHash('sha256').update(token).digest('hex');
+        next();return;
+      }
       const auth=req.get('authorization')??'';
       const decoded=auth.startsWith('Basic ')?Buffer.from(auth.slice(6),'base64').toString('utf8'):'';
       const idx=decoded.indexOf(':');
@@ -160,6 +189,7 @@ async function startServer() {
     if(req.get('sec-fetch-site')==='cross-site'){res.status(403).json({error:'Cross-site request denied'});return;}
     next();
   });
+  app.use('/api/participant/mission-results',express.json({limit:'16kb'}));
   app.use(express.json({ limit: '16mb' }));
   if(PILOT){
     mountLocationSurprise(app);
@@ -185,7 +215,7 @@ async function startServer() {
     fs.mkdirSync(missionDir,{recursive:true});
     const missionEntry=z.object({id:z.enum(['M01','M02','M03']),elapsedMs:z.number().int().min(0).max(86400000),outcome:z.enum(['answered','skipped','aborted']),answers:z.array(z.union([z.number().min(0).max(1e9),z.enum(['yes','no'])])).max(2),correct:z.boolean().nullable(),modules:z.array(z.enum(['dashboard','projects','building_intelligence','smart_scanner','product_twin','material_intelligence','decision_compass','scenario_comparison','decision_memory','data_trust','reports','settings'])).max(12)}).strict();
     const missionSchema=z.object({version:z.literal('RL-CGM-01'),runId:z.string().uuid(),caseId:z.enum(['X','Y']),entries:z.array(missionEntry).min(1).max(3),rating:z.number().int().min(1).max(5).nullable(),status:z.enum(['completed','aborted']),totalTaskMs:z.number().int().min(0).max(259200000)}).strict();
-    app.post('/api/pilot/mission-results',async(req,res)=>{
+    app.post(['/api/pilot/mission-results','/api/participant/mission-results'],async(req,res)=>{
       const parsed=missionSchema.safeParse(req.body);
       if(!parsed.success)return res.status(400).json({error:'Invalid mission measurement'});
       const d=parsed.data;
@@ -197,7 +227,11 @@ async function startServer() {
         e.correct=i===0?a[0]===24:i===1?a[0]===(d.caseId==='X'?47000:48000)&&a[1]===(d.caseId==='X'?56500:57500):a[0]==='no';
       }
       try{
-        const file=path.join(missionDir,d.runId+'.json');
+        const participant=res.locals.participantSession as {expires:number;runId?:string}|undefined;
+        if(participant && participant.runId && participant.runId!==d.runId)return res.status(409).json({error:'Participant session already used'});
+        if(participant && d.entries.some(e=>e.modules.some(m=>!['dashboard','product_twin','scenario_comparison','decision_compass'].includes(m))))return res.status(400).json({error:'Invalid participant module'});
+        const file=path.join(missionDir,(participant?'participant-'+res.locals.participantId+'-':'')+d.runId+'.json');
+        if(participant)participant.runId=d.runId;
         const existed=fs.existsSync(file);
         let receivedAt=new Date().toISOString();
         if(existed){
