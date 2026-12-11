@@ -70,7 +70,8 @@ try{
    await open('Circular Decision Compass');
    await mission.getByRole('radio',{name:'Nein',exact:true}).check();
    await submit();
-   await mission.getByRole('radio',{name:'4',exact:true}).check();
+   await mission.locator('input[name="rating"]').nth(3).check();
+   await mission.locator('input[name="usability"]').nth(4).check();
    const endpoint=participant?'/api/participant/mission-results':'/api/pilot/mission-results';
    const responsePromise=page.waitForResponse(r=>r.url().endsWith(endpoint)&&r.request().method()==='POST');
    await mission.getByRole('button',{name:'Ergebnis übermitteln',exact:true}).click();
@@ -82,6 +83,7 @@ try{
    const result=JSON.parse(await mission.locator('pre').innerText());
    assert.equal(result.caseId,caseId);
    assert.equal(result.rating,4);
+   assert.equal(result.usability,5);
    for(const [i,name] of ['product_twin','scenario_comparison','decision_compass'].entries()){
     assert(result.entries[i].modules.includes(name),'Missing tracking: '+name);
     assert.equal(result.entries[i].correct,true);
