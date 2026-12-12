@@ -1,0 +1,43 @@
+name: VAL-05.7 Live synthetic X-Y smoke test
+on:
+  push:
+    branches: [qa/live-neon-synthetic-2026-12-12]
+    paths: ['.github/workflows/live-neon-synthetic.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Synthetic participant API only (no real user data)
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const origin='https://resourceloop-pilot.onrender.com';
+          async function call(path,method='GET',body,token){
+            return fetch(origin+path,{method,redirect:'manual',signal:AbortSignal.timeout(90000),headers:{Origin:origin,...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{'X-Participant-Session':token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+          }
+          function check(ok,label){if(!ok)throw Error(label);console.log('PASS '+label)}
+          for(const path of ['/validation','/api/pilot/validation/results','/api/pilot/validation/export.xlsx','/api/pilot/validation/backup.json']){
+            const r=await call(path);check(r.status===401,'unauthenticated denied '+path+' HTTP '+r.status);
+          }
+          const ids={X:'0f5a7b12-1212-4c26-8057-000000000001',Y:'0f5a7b12-1212-4c26-8057-000000000002'};
+          for(const caseId of ['X','Y']){
+            const session=await call('/api/participant/session','POST',{});
+            check(session.status===201,'synthetic session '+caseId+' HTTP '+session.status);
+            const {token}=await session.json();
+            check(typeof token==='string'&&token.length>20,'session issued '+caseId);
+            const measurement={version:'RL-CGM-01',runId:ids[caseId],caseId,entries:[{id:'M01',elapsedMs:1000,outcome:'answered',answers:[24],correct:true,modules:['product_twin']},{id:'M02',elapsedMs:2000,outcome:'answered',answers:caseId==='X'?[47000,56500]:[48000,57500],correct:true,modules:['scenario_comparison']},{id:'M03',elapsedMs:3000,outcome:'answered',answers:['no'],correct:true,modules:['decision_compass']}],rating:4,usability:5,status:'completed',totalTaskMs:6000};
+            const p='/api/participant/mission-results';
+            const denied=await call(p,'POST',measurement);check(denied.status===403,'missing participant session denied '+caseId);
+            const r=await call(p,'POST',measurement,token);
+            check([200,201].includes(r.status),'synthetic submission '+caseId+' HTTP '+r.status);
+            const data=await r.json();check(data.ok===true&&data.storage==='POSTGRESQL','durable storage confirmed '+caseId);
+            const retry=await call(p,'POST',measurement,token);
+            check(retry.status===200&&(await retry.json()).storage==='POSTGRESQL','identical retry '+caseId);
+            const conflict=await call(p,'POST',{...measurement,rating:3},token);
+            check(conflict.status===409,'conflicting retry denied '+caseId);
+            console.log('SYNTHETIC SELFTEST ID '+ids[caseId]+'; do not include in empirical KPIs');
+          }
+          JS
