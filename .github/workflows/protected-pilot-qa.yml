@@ -5,6 +5,7 @@ on:
       - pilot/ihk-protected
       - fix/gis-pilot-integration-2026-12-11
       - fix/participant-gis-discovery-2026-12-11
+      - fix/gis-address-correction-2026-12-12
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +26,8 @@ jobs:
         run: npm run build
       - name: Pilot security checks
         run: npx vitest run tests/pilot-security.test.ts --reporter=verbose --reporter=junit --outputFile.junit=pilot-security.xml
+      - name: GIS address provider regression
+        run: node tests/qa02-gis-smoke.mjs
       - name: Regression tests
         run: npm test
       - name: Upload pilot evidence
