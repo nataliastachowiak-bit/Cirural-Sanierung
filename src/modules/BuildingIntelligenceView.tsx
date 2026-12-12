@@ -221,7 +221,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         ambiguityMatches = geoData.matches;
         setGeoStatusMsg(
           geoData.status === 'AMBIGUOUS'
-            ? `${geoData.matches.length} mögliche Adresstreffer — bitte Adresse und Koordinaten prüfen.`
+            ? `${geoData.matches.length} mögliche Adresstreffer — bitte passenden Treffer unten auswählen oder Adresse korrigieren.`
             : `Adresse über ${geoData.source} geokodiert.`
         );
 
@@ -402,6 +402,39 @@ export const BuildingIntelligenceView: React.FC = () => {
         </div>
       )}
 
+      {/* Address selection is a first-class step, before the map and long form. */}
+      {gisConsent && !analyzing && activeBuilding.location.geocodingStatus === 'AMBIGUOUS' &&
+        !!activeBuilding.location.ambiguityMatches?.length && (
+        <section aria-label="Adresstreffer auswählen" className="rounded-md border border-[#C6A45A] bg-[#F7F5EF] p-4 space-y-3">
+          <h2 className="text-sm font-semibold text-[#101714]">{activeBuilding.location.ambiguityMatches.length} Adresstreffer · Standort bestätigen</h2>
+          <p className="text-xs text-[#6E8276]">Vergleichen Sie Straße, Hausnummer, PLZ, Ort und Land. Nur den tatsächlich passenden Treffer übernehmen. Die Bestätigung ist manuell und kein amtlicher Nachweis.</p>
+          {street.trim() !== activeBuilding.location.street.trim() || houseNumber.trim() !== activeBuilding.location.houseNumber.trim() ||
+            postalCode.trim() !== activeBuilding.location.postalCode.trim() || city.trim() !== activeBuilding.location.city.trim() ||
+            country.trim() !== activeBuilding.location.country.trim() ? (
+            <p role="status" className="text-xs font-medium text-[#9A5B13]">Adresse geändert – bitte Gebäudeanalyse erneut starten, bevor ein Treffer ausgewählt wird.</p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {activeBuilding.location.ambiguityMatches.map((m, idx) => (
+                <button key={idx} type="button" className="w-full text-left p-3 rounded-md border border-[#101714]/15 bg-white hover:border-[#063D2F] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#063D2F] space-y-1"
+                  onClick={() => {
+                    if (!gisConsent || analyzing || !Number.isFinite(m.lat) || !Number.isFinite(m.lon) || Math.abs(m.lat)>90 || Math.abs(m.lon)>180) return;
+                    updateBuilding(activeProject.id, activeBuilding.id, {
+                      location: { ...activeBuilding.location, latitude: m.lat, longitude: m.lon, geocodingStatus: 'MANUAL', ambiguityMatches: [] },
+                      gisLayersSnapshot: { osmBuildingFound: false, osmTags: {}, nearbyFeatures: [], lastCheckedAt: new Date().toISOString() },
+                      ...buildRiskRegister(activeBuilding.id, [], [], false),
+                    }, 'GIS-Treffer manuell bestätigt: ' + m.displayName);
+                    setGeoStatusMsg('Standort manuell bestätigt: ' + m.displayName + ' · Karte wird auf den gewählten Treffer zentriert.');
+                  }}>
+                  <span className="block text-xs font-semibold text-[#101714] break-words">{m.displayName}</span>
+                  <span className="block text-[11px] font-mono text-[#6E8276]">{m.lat.toFixed(5)}, {m.lon.toFixed(5)}</span>
+                  <span className="block text-xs font-medium text-[#063D2F]">Diesen Standort bestätigen</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Input Form + Interactive GIS Map */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Left: Input Form */}
@@ -542,34 +575,6 @@ export const BuildingIntelligenceView: React.FC = () => {
             />
           </div>
 
-          {/* Ambiguous Address Picker if Nominatim returned multiple matches */}
-          {activeBuilding.location.ambiguityMatches && activeBuilding.location.geocodingStatus === 'AMBIGUOUS' && activeBuilding.location.ambiguityMatches.length > 0 && (
-            <div className="p-3 rounded bg-[#FFFBEB] border border-[#D97706]/30 space-y-1.5 text-xs">
-              <div className="font-semibold text-[#9A5B13]">Nicht exakt bestätigte Adresstreffer – bitte prüfen und auswählen:</div>
-              {activeBuilding.location.ambiguityMatches.slice(0, 3).map((m, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() =>
-                    updateBuilding(activeProject.id, activeBuilding.id, {
-                      location: {
-                        ...activeBuilding.location,
-                        latitude: m.lat,
-                        longitude: m.lon,
-                        geocodingStatus: 'MANUAL',
-                        ambiguityMatches: [],
-                      },
-                      gisLayersSnapshot: { osmBuildingFound: false, osmTags: {}, nearbyFeatures: [], lastCheckedAt: new Date().toISOString() },
-                      ...buildRiskRegister(activeBuilding.id, [], [], false),
-                    })
-                  }
-                  className="block w-full text-left px-2 py-1 rounded hover:bg-white text-[11px] truncate"
-                >
-                  {m.displayName} ({m.lat.toFixed(4)}, {m.lon.toFixed(4)})
-                </button>
-              ))}
-            </div>
-          )}
         </section>
 
         {/* Right: Interactive Location Intelligence GIS Map */}
@@ -582,7 +587,7 @@ export const BuildingIntelligenceView: React.FC = () => {
               </h2>
               <p className="text-[11px] text-[#6E8276] font-mono tabular-nums">
                 Koordinaten:{' '}
-                {activeBuilding.location.latitude && activeBuilding.location.longitude
+                {activeBuilding.location.latitude != null && activeBuilding.location.longitude != null
                   ? `${activeBuilding.location.latitude.toFixed(5)}, ${activeBuilding.location.longitude.toFixed(5)}`
                   : 'UNKNOWN'}{' '}
                 · Status: {activeBuilding.location.geocodingStatus}
