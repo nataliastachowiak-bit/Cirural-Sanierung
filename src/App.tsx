@@ -1,6 +1,7 @@
 import {isParticipantMode,participantNav} from './lib/participantMode';
 import { LocationSurpriseSetup, LocationSurpriseLanding, hasLocationInvitation } from './modules/LocationSurprise';
 import React from 'react';
+import { GeoPhotoSetup, GeoPhotoRoom, hasGeoPhotoRoom } from './modules/GeoPhotoRoom';
 import {ValidationDashboard} from './modules/ValidationDashboard';
 import { CircularMissionFrame } from './modules/CircularMissionFrame';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
@@ -54,6 +55,8 @@ const ActiveModuleRouter: React.FC = () => {
 };
 
 export default function App() {
+  if (!isParticipantMode() && window.location.hash === '#geophoto-setup') return <GeoPhotoSetup />;
+  if (!isParticipantMode() && hasGeoPhotoRoom()) return <GeoPhotoRoom />;
   if (!isParticipantMode() && window.location.pathname === '/validation') return <ValidationDashboard />;
   if (!isParticipantMode() && window.location.hash === '#location-setup') return <LocationSurpriseSetup />;
   if (!isParticipantMode() && hasLocationInvitation()) return <LocationSurpriseLanding />;

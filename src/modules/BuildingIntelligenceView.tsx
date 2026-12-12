@@ -680,6 +680,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         </section>
       </div>
 
+      <section className="rounded-lg border border-[#C6A45A] bg-[#F7F5EF] p-4"><h2 className="font-semibold text-[#063D2F]">GeoPhoto Intelligence · Team-Fotodokumentation</h2><p className="text-xs mt-1">Geschützte Standortfotos hochladen, nach Adresse filtern und als JPG herunterladen. Separater Foto-Raum mit Lese- und Schreiblink.</p><a href="/#geophoto-setup" onClick={e=>{e.preventDefault();window.location.hash='geophoto-setup';window.location.reload();}} className="inline-block mt-2 rounded bg-[#063D2F] px-3 py-2 text-sm text-white">GeoPhoto öffnen</a></section>
       {/* Building Profile: Documented Facts vs Typified Assumptions */}
       <section className="bg-white border border-[#101714]/10 rounded-md p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#101714]/10 pb-3">
