@@ -17,6 +17,9 @@ it('KPI excludes selftests and unclassified, preserves missing values',()=>{
 });
 it('XLSX reopens with exact rows, correct cells and raw values; JSON validates',async()=>{
  const rows=[row('participant'),row('selftest','Y')];
+ rows[0].measurement.entries[0].helpUses=0;rows[0].measurement.entries[1].helpUses=2;rows[1].measurement.entries[0].helpUses=9;
+ expect(validationKpis(rows)).toMatchObject({helpMeasured:2,helpTotal:2,helpRate:50});
+ expect(validationKpis([row('participant')])).toMatchObject({helpMeasured:0,helpTotal:null,helpRate:null});
  const buf=await buildValidationWorkbook(rows,at),wb=new ExcelJS.Workbook();
  await wb.xlsx.load(buf as unknown as Parameters<typeof wb.xlsx.load>[0]);
  expect(wb.worksheets.map(s=>s.name)).toEqual(['Auswertung','Messprotokolle','Aufgaben']);
@@ -25,12 +28,17 @@ it('XLSX reopens with exact rows, correct cells and raw values; JSON validates',
  expect(wb.getWorksheet('Auswertung')?.getCell('B3').value).toBe(1);
  expect(wb.getWorksheet('Messprotokolle')?.getCell('H2').value).toBe(6);
  expect(wb.getWorksheet('Aufgaben')?.getCell('F3').value).toBe(47000);
+ expect(wb.getWorksheet('Aufgaben')?.getCell('J2').value).toBe(0);
+ expect(wb.getWorksheet('Aufgaben')?.getCell('J3').value).toBe(2);
+ expect(wb.getWorksheet('Aufgaben')?.getCell('J4').value).toBeNull();
  const b=validationBackup(rows,at);
  expect(parseValidationBackup(JSON.parse(JSON.stringify(b))).rows).toEqual(rows);
  expect(()=>parseValidationBackup({...b,recordCount:5})).toThrow();
  expect(()=>parseValidationBackup({...b,rows:[rows[0],rows[0]]})).toThrow();
  const bad=structuredClone(b);bad.rows[0].measurement.entries[0].correct=false;
  expect(()=>parseValidationBackup(bad)).toThrow();
+ const invalidHelp=structuredClone(b);invalidHelp.rows[0].measurement.entries[0].helpUses=-1;
+ expect(()=>parseValidationBackup(invalidHelp)).toThrow();
 });
 const adminUrl=process.env.RESOURCELOOP_VALIDATION_RESTORE_CI_URL;
 describe.skipIf(!adminUrl)('disposable PostgreSQL restore and reviewer role',()=>{
@@ -39,10 +47,12 @@ describe.skipIf(!adminUrl)('disposable PostgreSQL restore and reviewer role',()=
  afterAll(async()=>{await closeValidationReview();await review.end();await db.end();});
  it('restores, checks identical retry, rejects conflicts atomically, enforces reviewer permissions',async()=>{
  const first=row('participant'), second=row('selftest','Y');
+ first.measurement.entries[1].helpUses=2;
  const b=validationBackup([first,second],at);
  expect(await restoreValidationBackup(db,b)).toEqual({inserted:2,existing:0});
  expect(await restoreValidationBackup(db,b)).toEqual({inserted:0,existing:2});
  const snapshot=await listValidationResults();expect(snapshot.rows.find(r=>r.runId===first.runId)?.classification).toBe('participant');
+ expect(snapshot.rows.find(r=>r.runId===first.runId)?.measurement.entries[1].helpUses).toBe(2);
  expect(await classifyValidationResult(first.runId,'selftest')).toBe(true);
  expect((await listValidationResults()).rows.find(r=>r.runId===first.runId)?.classification).toBe('selftest');
  const fresh=row('unclassified');
