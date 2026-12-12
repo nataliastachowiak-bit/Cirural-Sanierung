@@ -32,12 +32,13 @@ export function configuredLocationStore(env=process.env):LocationStore {
   const bucket=env.RESOURCELOOP_R2_BUCKET;
   const accessKeyId=env.RESOURCELOOP_R2_ACCESS_KEY_ID;
   const secretAccessKey=env.RESOURCELOOP_R2_SECRET_ACCESS_KEY;
+  const jurisdiction=env.RESOURCELOOP_R2_JURISDICTION??'eu';
   if(!account&&!bucket&&!accessKeyId&&!secretAccessKey&&env.RESOURCELOOP_LOCATION_REQUIRE_DURABLE!=='enabled')return temporaryLocationStore();
-  if(!account||!bucket||!accessKeyId||!secretAccessKey||!/^[a-f0-9]{32}$/i.test(account)||!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)){
+  if(!['eu','default'].includes(jurisdiction)||!account||!bucket||!accessKeyId||!secretAccessKey||!/^[a-f0-9]{32}$/i.test(account)||!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)){
     // Invalid configuration is not permission to silently use temporary storage.
     return {durable:true,async get(){throw Error('Storage unavailable');},async create(){throw Error('Storage unavailable');},async remove(){throw Error('Storage unavailable');}};
   }
-  const client=new S3Client({region:'auto',endpoint:'https://'+account+'.r2.cloudflarestorage.com',credentials:{accessKeyId,secretAccessKey},forcePathStyle:true,maxAttempts:2,requestChecksumCalculation:'WHEN_REQUIRED',responseChecksumValidation:'WHEN_REQUIRED'});
+  const client=new S3Client({region:'auto',endpoint:'https://'+account+(jurisdiction==='eu'?'.eu':'')+'.r2.cloudflarestorage.com',credentials:{accessKeyId,secretAccessKey},forcePathStyle:true,maxAttempts:2,requestChecksumCalculation:'WHEN_REQUIRED',responseChecksumValidation:'WHEN_REQUIRED'});
   const sendOptions=()=>({abortSignal:AbortSignal.timeout(12000)});
   const key=(id:string)=>prefix+id+'.json';
   let queue=Promise.resolve();
