@@ -1,3 +1,5 @@
+import {buildValidationWorkbook,validationBackup} from './src/lib/validationExport';
+import {reviewConfigured,listValidationResults,classifyValidationResult} from './src/lib/validationReview';
 import {missionPostgresConfigured,saveMissionToPostgres} from './src/lib/missionPostgres';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
 import {createPilotSeed} from './src/data/pilotSeed';
@@ -263,6 +265,43 @@ async function startServer() {
 
         return res.status(existed?200:201).json({ok:true,storage:'EPHEMERAL'});
       }catch{return res.status(500).json({error:'Measurement not confirmed'});}
+    });
+    // Separate review secret in addition to the protected pilot login.
+    app.use('/api/pilot/validation', (req,res,next)=>{
+      const expected=process.env.RESOURCELOOP_VALIDATION_REVIEW_SHA256??'';
+      const supplied=req.get('X-Validation-Review-Key')??'';
+      if(!/^[a-f0-9]{64}$/.test(expected)||expected===pilotHash||!reviewConfigured())return res.status(503).json({error:'Validation review not configured'});
+      if(supplied.length<24||supplied.length>256||!timingSafeEqual(createHash('sha256').update(supplied).digest(),Buffer.from(expected,'hex')))return res.status(403).json({error:'Review access denied'});
+      next();
+    });
+    app.get('/api/pilot/validation/results',async(_req,res)=>{
+      try{return res.json(await listValidationResults());}catch{return res.status(503).json({error:'Review data unavailable'});}
+    });
+    app.get('/api/pilot/validation/export.xlsx',async(_req,res)=>{
+      try{
+        const data=await listValidationResults();
+        if(data.truncated)return res.status(409).json({error:'Full export exceeds supported capacity'});
+        const now=new Date().toISOString();
+        const workbook=await buildValidationWorkbook(data.rows,now);
+        res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition','attachment; filename="ResourceLoop-Validation-'+now.slice(0,10)+'.xlsx"');
+        return res.send(workbook);
+      }catch{return res.status(503).json({error:'Export not confirmed'});}
+    });
+    app.get('/api/pilot/validation/backup.json',async(_req,res)=>{
+      try{
+        const data=await listValidationResults();
+        if(data.truncated)return res.status(409).json({error:'Full backup exceeds supported capacity'});
+        const now=new Date().toISOString();
+        res.setHeader('Content-Disposition','attachment; filename="ResourceLoop-Validation-Backup-'+now.slice(0,10)+'.json"');
+        return res.json(validationBackup(data.rows,now));
+      }catch{return res.status(503).json({error:'Backup not confirmed'});}
+    });
+    app.post('/api/pilot/validation/classify',async(req,res)=>{
+      const parsed=z.object({runId:z.string().uuid(),classification:z.enum(['unclassified','selftest','participant'])}).strict().safeParse(req.body);
+      if(!parsed.success)return res.status(400).json({error:'Invalid classification'});
+      try{return (await classifyValidationResult(parsed.data.runId,parsed.data.classification))?res.json({ok:true}):res.status(404).json({error:'Measurement not found'});}
+      catch{return res.status(503).json({error:'Classification not confirmed'});}
     });
     app.use('/api/workspace/backups',(_req,res)=>res.json({backups:[]}));
     app.use('/api/workspace/restore',(_req,res)=>res.status(403).json({error:'Restore disabled in pilot'}));

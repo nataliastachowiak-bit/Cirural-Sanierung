@@ -43,4 +43,6 @@ jobs:
       - name: PostgreSQL integration (disposable CI database only)
         env:
           RESOURCELOOP_VALIDATION_DATABASE_URL: postgresql://resourceloop_validation_writer:local_ci_writer_only@localhost:5432/validation_ci
-        run: npx vitest run tests/mission-postgres.integration.test.ts
+          RESOURCELOOP_VALIDATION_REVIEW_DATABASE_URL: postgresql://resourceloop_validation_review:local_ci_review_only@localhost:5432/validation_ci
+          RESOURCELOOP_VALIDATION_RESTORE_CI_URL: postgresql://postgres:local_ci_admin_only@localhost:5432/validation_ci
+        run: npx vitest run tests/mission-postgres.integration.test.ts tests/validation-evidence.integration.test.ts
