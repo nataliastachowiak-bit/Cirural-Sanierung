@@ -42,6 +42,8 @@ interface WorkspaceContextValue {
   setLanguage: (lang: LanguageCode) => void;
   activeNav: NavSection;
   setActiveNav: (nav: NavSection) => void;
+  participantDiscoveryReady: boolean;
+  setParticipantDiscoveryReady: (ready: boolean) => void;
   copilotOpen: boolean;
   setCopilotOpen: (open: boolean) => void;
   activeProject: Project | undefined;
@@ -92,6 +94,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const [language, setLanguage] = useState<LanguageCode>('de');
   const [activeNav, setActiveNav] = useState<NavSection>('dashboard');
+  const [participantDiscoveryReady, setParticipantDiscoveryReady] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<'SAVED_LOCAL' | 'SAVING' | 'ERROR'>('SAVED_LOCAL');
   const [hydratedFromServer, setHydratedFromServer] = useState(false);
@@ -738,6 +741,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setLanguage,
     activeNav,
     setActiveNav,
+    participantDiscoveryReady,
+    setParticipantDiscoveryReady,
     copilotOpen,
     setCopilotOpen,
     activeProject,
