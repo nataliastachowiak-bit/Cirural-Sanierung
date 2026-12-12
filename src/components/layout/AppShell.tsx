@@ -1,3 +1,4 @@
+import {isParticipantMode,participantNav} from '../../lib/participantMode';
 import React, { useState } from 'react';
 import {
   Building2,
@@ -76,9 +77,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* Permanent Collapsible Sidebar */}
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-50 h-screen bg-[#101714] text-[#F7F5EF] flex flex-col border-r border-[#101714] transition-all duration-200 ${
-          sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[260px]'
-        } ${mobileMenuOpen ? 'translate-x-0 w-[260px]' : '-translate-x-full lg:translate-x-0'}`}
+        className={`no-print fixed lg:sticky top-0 left-0 z-50 h-dvh shrink-0 bg-[#101714] text-[#F7F5EF] flex flex-col border-r border-[#101714]  ${
+          sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[260px] xl:w-[270px]'
+        } ${mobileMenuOpen ? 'translate-x-0 w-[260px]' : 'w-[260px] -translate-x-full lg:translate-x-0'}`}
       >
         {/* Brand Header */}
         <div className="h-16 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
@@ -117,8 +118,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-0.5" aria-label="Hauptnavigation">
-          {navItems.map((item) => {
+        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1" aria-label="Hauptnavigation">
+          {navItems.filter(item=>!isParticipantMode()||participantNav.has(item.id)).map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
             return (
@@ -127,7 +128,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 title={sidebarCollapsed ? item.label : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm transition-colors text-left ${
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                className={`w-full flex items-center gap-3 px-3 min-h-10 py-2.5 rounded-md text-sm transition-colors text-left ${
                   isActive
                     ? 'bg-[#063D2F] text-white font-medium'
                     : 'text-[#F7F5EF]/75 hover:text-white hover:bg-white/5'
@@ -160,20 +163,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Context Bar */}
-        <header className="no-print sticky top-0 z-30 h-16 bg-white border-b border-[#101714]/10 px-4 lg:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="no-print sticky top-0 z-30 min-h-16 py-2 bg-white border-b border-[#101714]/10 px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden p-2 rounded-md border border-[#101714]/15 text-[#101714]"
               aria-label="Navigation öffnen"
+              aria-expanded={mobileMenuOpen}
             >
               <Menu className="w-4 h-4" />
             </button>
 
             <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
               <span className="text-[#6E8276] font-medium whitespace-nowrap">{t.topbar.activeContext}:</span>
-              <span className="font-semibold text-[#101714] truncate max-w-[210px] sm:max-w-[280px]">
+              <span className="font-semibold text-[#101714] truncate max-w-[100px] sm:max-w-[210px] xl:max-w-[280px]">
                 {activeProject ? activeProject.name : '—'}
               </span>
               <span className="text-[#6E8276]" aria-hidden="true">/</span>
@@ -187,7 +191,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {/* Language Switcher */}
             <div className="flex items-center border border-[#101714]/15 rounded-md overflow-hidden bg-[#F7F5EF]">
               {(['de', 'en', 'pl'] as LanguageCode[]).map((lang) => (
@@ -195,7 +199,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   key={lang}
                   type="button"
                   onClick={() => setLanguage(lang)}
-                  className={`px-2.5 py-1.5 text-xs font-mono uppercase transition-colors ${
+                  aria-pressed={language === lang}
+                  className={`px-2 sm:px-2.5 py-1.5 text-xs font-mono uppercase transition-colors ${
                     language === lang
                       ? 'bg-[#101714] text-white font-semibold'
                       : 'text-[#6E8276] hover:text-[#101714]'
@@ -207,23 +212,25 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </div>
 
             {/* AI Copilot Toggle */}
-            <button
+            {!isParticipantMode() && <button
               type="button"
               onClick={() => setCopilotOpen(!copilotOpen)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+              aria-label={t.topbar.copilot}
+              aria-expanded={copilotOpen}
+              className={`inline-flex items-center gap-2 px-2.5 sm:px-3.5 py-2 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 copilotOpen
                   ? 'bg-[#063D2F] text-white'
                   : 'bg-[#101714] text-white hover:bg-[#063D2F]'
               }`}
             >
               <MessageSquareText className="w-4 h-4 text-[#C6A45A]" />
-              <span>{t.topbar.copilot}</span>
-            </button>
+              <span className="hidden sm:inline">{t.topbar.copilot}</span>
+            </button>}
           </div>
         </header>
 
         {/* Active View Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] min-w-0 w-full mx-auto">
           {children}
         </main>
       </div>

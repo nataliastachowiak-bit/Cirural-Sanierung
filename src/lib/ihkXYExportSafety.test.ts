@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import * as XLSX from 'xlsx';
 import {createDemoSeed} from '../data/demoSeed';
-import {withProjectFacadeProofGate,FACADE_PROOFS} from './facadeProofGate';
+import {withProjectFacadeProofGate,FACADE_PROOFS,projectProofCounts} from './facadeProofGate';
 import {createRenovationPdf} from './renovationPdf';
 import {createCostWorkbook} from './costWorkbook';
 import {appendBuildingSheets,buildingReport} from './buildingReport';
@@ -22,7 +22,10 @@ for(const [id,p1,e1,p2,e2,total1,total2] of cases){
  expect(pdf).not.toContain('Technik=PASSED');
  expect(pdf).toContain('EXPERT_REVIEW_REQUIRED');
  for(const proof of FACADE_PROOFS)expect(pdf).toContain(proof.title);
- expect(pdf).not.toContain('Offene Nachweise: 0');
+ expect(projectProofCounts(project,building.id)).toEqual({unique:3,variantRequirements:15});
+ expect(projectProofCounts(withProjectFacadeProofGate(project),building.id)).toEqual({unique:3,variantRequirements:15});
+ expect(pdf).toContain('Eindeutige offene Nachweise: 3');
+ expect(pdf).toContain('Variantenbezogene');
  });
  it('workbook preserves numeric net totals and explicit safety statuses',()=>{
  const checked=withProjectFacadeProofGate(project);
@@ -32,6 +35,8 @@ for(const [id,p1,e1,p2,e2,total1,total2] of cases){
  const rows=XLSX.utils.sheet_to_json(rt.Sheets.Varianten,{header:1}) as unknown[][];
  expect(rows.slice(1).map(r=>r[4])).toEqual(['UNKNOWN',total1,total2,'UNKNOWN','UNKNOWN']);
  expect(rows.slice(1).every(r=>r[11]==='EXPERT_REVIEW_REQUIRED')).toBe(true);
+ const context=XLSX.utils.sheet_to_json(rt.Sheets.Gebaeudekontext,{header:1}) as unknown[][];
+ expect(context[1].slice(4,6)).toEqual([3,15]);
  const plan=JSON.stringify(XLSX.utils.sheet_to_json(rt.Sheets.Pruefplan,{header:1}));
  for(const proof of FACADE_PROOFS)expect(plan).toContain(proof.title);
  const report=buildingReport(project,building);

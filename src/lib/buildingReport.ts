@@ -1,4 +1,4 @@
-import {withProjectFacadeProofGate} from './facadeProofGate';
+import {withProjectFacadeProofGate,projectProofCounts} from './facadeProofGate';
 import {applyWorkbookLayout} from './workbookLayout';
 import * as XLSX from 'xlsx';
 import type {Project,Building} from '../types/resourceloop';
@@ -32,8 +32,9 @@ export function buildingReport(project:Project,building:Building){
 }
 export function appendBuildingSheets(wb:XLSX.WorkBook,project:Project,building:Building){
  const r=buildingReport(project,building);
+ const proofs=projectProofCounts(project,building.id);
  const sheets:Record<string,(string|number)[][]>={
- 'Gebaeudekontext':[['Projekt','Gebäude','Datenart','Status'],[project.name,building.name,project.isDemo?'DEMO':'REAL','Entscheidungsunterstützung – keine Fachfreigabe']],
+ 'Gebaeudekontext':[['Projekt','Gebäude','Datenart','Status','Eindeutige offene Nachweise','Variantenbezogene Prüfanforderungen','Zählweise'],[project.name,building.name,project.isDemo?'DEMO':'REAL','Entscheidungsunterstützung – keine Fachfreigabe',proofs.unique,proofs.variantRequirements,'Ein Nachweis kann mehrere Varianten betreffen; Zuordnungen sind keine zusätzlichen Nachweise.']],
  'Gebaeudevarianten':[['Variante','Entwurfsstand','Zuordnung','Bekannte Teilsumme EUR','Restkosten EUR (Eingabe)','Restkostenquelle','Dauer Tage (Eingabe)','Zeitquelle','Funktion','Preisbasis','Umweltbilanzquelle','Rang','Offene Kriterien'],...r.variants.map(x=>[x.name,v(x.savedAt),x.selectedCount+'/'+x.componentCount,v(x.knownPartialEur),v(x.basis.residualNetEur),v(x.basis.residualSource),v(x.basis.durationDays),v(x.basis.durationSource),v(x.basis.functionalScope),v(x.basis.priceBasis),v(x.basis.environmentalCoverageSource),'GESPERRT – erneute Prüfung nötig',x.issues.join('; ')])],
  'Bauteilzuordnung':[['Gebäudevariante','Bauteil','Gewählte Variante'],...r.variants.flatMap(x=>x.assignments.map(a=>[x.name,a.component,a.scenario]))],
  'Materialkataster':[['Bauteil','Material','Dicke','Einheit','Dichte kg/m³','Dichtestatus'],...r.materials.map(({component,layer:l})=>[component,l.materialName,v(l.thicknessValue),l.thicknessUnit,v(l.densityKgM3),l.densityStatus])],

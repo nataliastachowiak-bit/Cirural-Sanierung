@@ -80,9 +80,19 @@ try{
  await projectRow.getByRole('button',{name:/^(Aktivieren|Aktiv)$/}).click();
  await page.getByRole('heading',{name:/01 · Building Intelligence/}).waitFor();
  // Force deterministic provider outage and verify UI never invents location.
- await page.route('**/api/geo/geocode',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({status:'UNAVAILABLE',message:'QA09 Offline-Provider – Daten unbekannt'})}));
+ let geoCalls=0;
+ await page.route('**/api/geo/geocode',route=>{
+   geoCalls++;
+   assert.equal(route.request().headers()['x-external-gis-consent'],'confirmed');
+   return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({status:'UNAVAILABLE',message:'QA09 Offline-Provider – Daten unbekannt'})});
+ });
+ await page.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+ await page.getByText('Lokale Gebäudeanalyse ohne externe GIS-Abfrage. Standort bleibt UNKNOWN.',{exact:true}).waitFor();
+ assert.equal(geoCalls,0,'No GIS request without consent');
+ await page.getByRole('checkbox',{name:/Ich stimme der externen GIS-Abfrage zu/}).check();
  await page.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
  await page.getByText('QA09 Offline-Provider – Daten unbekannt',{exact:true}).waitFor();
+ assert.equal(geoCalls,1,'One GIS request after consent');
  await page.getByText(/Fehlende Geodaten werden strikt als UNKNOWN/).waitFor();
  await proof('building-offline');
  await page.unroute('**/api/geo/geocode');
@@ -105,6 +115,41 @@ try{
  assert.match(await net.innerText(),/22\s*m²/);
  await field('Öffnungsfläche (m²)').fill('4');assert.match(await net.innerText(),/20\s*m²/);
  await proof('twin-quantity');
+
+ // Design parity: test actual bundled fonts, honest missing-photo state and
+ // responsive Product Twin without changing the existing workspace.
+ await page.getByText('Kein Dokumentationsfoto hinterlegt',{exact:true}).waitFor();
+ await page.getByText('Schematische Illustration – kein Bildnachweis und keine KI-Analyse.',{exact:true}).waitFor();
+ const fonts=await page.evaluate(async()=>{
+   await Promise.all([document.fonts.load('400 14px "Plus Jakarta Sans Variable"'),document.fonts.load('400 14px "JetBrains Mono Variable"')]);
+   await document.fonts.ready;
+   return [...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family.replace(/"/g,''));
+ });
+ assert.ok(fonts.includes('Plus Jakarta Sans Variable'),'Bundled sans font must load');
+ assert.ok(fonts.includes('JetBrains Mono Variable'),'Bundled mono font must load');
+ for(const width of [390,768,1280,1525]){
+   await page.setViewportSize({width,height:1000});
+   await page.evaluate(()=>window.scrollTo(0,0));
+   await page.getByRole('heading',{name:/03 · Product Twin/}).waitFor();
+   const layout=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
+   const sidebar=page.locator('aside').filter({has:page.getByRole('navigation',{name:'Hauptnavigation'})});
+   const bounds=await sidebar.boundingBox(); assert.ok(bounds,'Sidebar exists');
+   if(width<1024){
+     assert.ok(bounds.x+bounds.width<=1,'Closed mobile sidebar must be outside viewport: '+JSON.stringify(bounds));
+     await page.getByRole('button',{name:'Navigation öffnen'}).click();
+     assert.ok(Math.abs((await sidebar.boundingBox()).x)<=1,'Open mobile sidebar must start at left edge');
+     await page.getByRole('button',{name:'Menü schließen'}).click();
+     assert.ok((await sidebar.boundingBox()).x+(await sidebar.boundingBox()).width<=1,'Mobile sidebar must close');
+   }else{assert.ok(Math.abs(bounds.x)<=1,'Desktop sidebar must start at left edge: '+JSON.stringify(bounds));}
+   await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();});
+   assert.ok(layout.document<=layout.viewport+1,'Page overflow at '+width+': '+JSON.stringify(layout));
+   const cols=await page.getByTestId('product-twin-fields').evaluate(el=>getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length);
+   assert.equal(cols,width>=1440?3:width>=640?2:1,'Product Twin field columns at '+width);
+   await page.screenshot({path:'qa09-browser-evidence/design-twin-'+width+'.png',fullPage:true});
+   console.log('PASS design Product Twin viewport '+width+' and bundled fonts');
+ }
+ await page.setViewportSize({width:1440,height:1000});
+
  await go('Material Intelligence');
  const query=page.getByPlaceholder(/Material suchen/);
  await query.fill('Aluminium');await page.getByRole('heading',{name:/Aluminium/}).first().waitFor();

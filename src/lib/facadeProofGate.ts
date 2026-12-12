@@ -26,3 +26,22 @@ export function withProjectFacadeProofGate(project:Project):Project{
   return component&&s.projectId===project.id?withFacadeProofGate(component,s):s;
  })};
 }
+
+/** Count each open proof once per component; count variant test assignments separately. */
+export function projectProofCounts(project:Project,buildingId?:string){
+ const components=project.components.filter(c=>c.projectId===project.id&&(!buildingId||c.buildingId===buildingId));
+ let unique=0,variantRequirements=0;
+ for(const c of components){
+  const scenarios=project.scenarios.filter(s=>s.projectId===project.id&&s.componentId===c.id);
+  const titles=new Set(c.openInspectionRequirements.map(t=>t.trim()).filter(Boolean));
+  if(!scenarios.length)for(const g of facadeProofGaps(c))titles.add(g.title);
+  for(const s of scenarios){
+   for(const t of s.technicalConstraints)if(t.status==='UNKNOWN'||t.status==='EXPERT_REVIEW_REQUIRED')titles.add(t.title.trim());
+   for(const g of facadeProofGaps(c,s))titles.add(g.title);
+   const gated=withFacadeProofGate(c,s);
+   variantRequirements+=new Set(gated.requiredTests.map(t=>t.trim()).filter(Boolean)).size;
+  }
+  titles.delete('');unique+=titles.size;
+ }
+ return {unique,variantRequirements};
+}

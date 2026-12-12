@@ -1,0 +1,37 @@
+name: ResourceLoop - Mission Navigation E2E
+on:
+  push:
+    branches: [pilot/ihk-protected, fix/gis-pilot-integration-2026-12-11, fix/pilot-top-level-navigation, fix/participant-gis-discovery-2026-12-11, integration/neon-pilot-2026-12-12]
+    paths:
+      - 'scripts/mission-navigation-e2e.mjs'
+      - '.github/workflows/mission-navigation-e2e.yml'
+      - 'src/**'
+      - 'server.ts'
+      - 'package*.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  navigation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --include=dev --no-audit --no-fund
+      - run: npm run build
+      - name: Install Chromium without unrelated APT repositories
+        run: npx playwright install chromium
+      - name: Mission navigation and protocol
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/mission-navigation-e2e.mjs 2>&1 | tee mission-navigation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mission-navigation-evidence
+          path: mission-navigation.log

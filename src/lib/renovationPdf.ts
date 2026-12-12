@@ -1,4 +1,4 @@
-import {withProjectFacadeProofGate} from './facadeProofGate';
+import {withProjectFacadeProofGate,projectProofCounts} from './facadeProofGate';
 import {jsPDF} from 'jspdf';
 import type {Project,Building,Component} from '../types/resourceloop';
 import {calculateComponentQuantities,calculateScenarioCosts,evaluateProjectDataQuality} from '../engine/calculations';
@@ -10,6 +10,7 @@ export function createRenovationPdf(activeProject:Project,activeBuilding:Buildin
  activeProject=withProjectFacadeProofGate(activeProject);
  const quantities=activeComponent?calculateComponentQuantities(activeComponent):null;
  const dq=evaluateProjectDataQuality(activeProject);
+ const proofs=projectProofCounts(activeProject,activeBuilding.id);
  const scenarios=activeComponent?activeProject.scenarios.filter(s=>s.projectId===activeProject.id&&s.componentId===activeComponent.id):[];
  const decisionHistory=componentDecisions(activeProject,activeComponent?.id);
  const latestDecision=decisionHistory[0];
@@ -59,6 +60,7 @@ export function createRenovationPdf(activeProject:Project,activeBuilding:Buildin
     y += 2;
 
     addLine(`5. Klimarisiken`, 12, true);
+    if(!activeBuilding.climateRisks.length&&!activeBuilding.environmentalRisks.length)addLine('UNKNOWN – keine Risikodaten verfügbar; keine Entwarnung.');
     [...activeBuilding.climateRisks,...activeBuilding.environmentalRisks].forEach((r) => {
       addLine(`- ${r.label}: Klasse=${r.hazardClass} (${r.availabilityStatus}, Quelle: ${r.sourceName}); Prüfung: ${r.recommendedExpertCheck}`);
     });
@@ -94,10 +96,12 @@ export function createRenovationPdf(activeProject:Project,activeBuilding:Buildin
 
     addLine(`12.–14. Datenqualität, Lücken & Prüfanforderungen`, 12, true);
     addLine(
-      `Vollständigkeit: ${dq.completenessPct} % | Dokumentierte Quellen: ${dq.documentedSourcesPct} % | Offene Nachweise: ${dq.openExpertProofsCount}`
+      `Vollständigkeit: ${dq.completenessPct} % | Dokumentierte Quellen: ${dq.documentedSourcesPct} %`
     );
     y += 2;
 
+    addLine(`Gebäude: Eindeutige offene Nachweise: ${proofs.unique} | Variantenbezogene Prüfanforderungen: ${proofs.variantRequirements}`);
+    addLine('Ein Nachweis kann mehrere Varianten betreffen; die zweite Zahl zählt Zuordnungen, nicht zusätzliche Nachweise.');
     for(const req of activeComponent?.openInspectionRequirements??[])addLine('Offene Bauteilprüfung: '+req);
     for(const scenario of scenarios)for(const req of scenario.requiredTests)addLine(scenario.name+': '+req);
     addLine(`15.–18. Empfehlung, Menschliche Entscheidung & Änderungshistorie`, 12, true);

@@ -129,7 +129,7 @@ export const ProductTwinView: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#101714]/10 pb-5">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 border-b border-[#101714]/10 pb-5">
         <div>
           <h1 className="text-2xl font-semibold text-[#101714]">03 · Product Twin / Resource DNA</h1>
           <p className="text-sm text-[#6E8276] mt-1">
@@ -137,11 +137,11 @@ export const ProductTwinView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
           <button
             type="button"
             onClick={() => setShowNewCompForm((v) => !v)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#063D2F] text-white text-xs font-medium hover:bg-[#101714]"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-11 rounded-md bg-[#063D2F] text-white text-sm font-medium hover:bg-[#101714]"
           >
             <Plus className="w-3.5 h-3.5 text-[#C6A45A]" />
             <span>Neues Bauteil anlegen</span>
@@ -149,7 +149,7 @@ export const ProductTwinView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveNav('decision_compass')}
-            className="px-3.5 py-2 rounded-md border border-[#101714]/20 bg-white text-xs font-medium hover:bg-[#F7F5EF]"
+            className="px-4 py-2.5 min-h-11 rounded-md border border-[#101714]/20 bg-white text-sm font-medium hover:bg-[#F7F5EF]"
           >
             Zum Decision Compass →
           </button>
@@ -164,7 +164,7 @@ export const ProductTwinView: React.FC = () => {
             value={newCompName}
             onChange={(e) => setNewCompName(e.target.value)}
             placeholder="Bauteilbezeichnung (z. B. Aluminium-Fassadenelement Nord)"
-            className="flex-1 min-w-[240px] px-3 py-2 text-xs border border-[#101714]/20 rounded-md"
+            className="flex-1 min-w-0 basis-48 px-3 py-2 text-xs border border-[#101714]/20 rounded-md"
           />
           <button type="submit" className="px-4 py-2 rounded-md bg-[#063D2F] text-white text-xs font-medium">
             Erstellen
@@ -172,9 +172,9 @@ export const ProductTwinView: React.FC = () => {
         </form>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         {/* Left: Building Hierarchy Explorer */}
-        <aside className="lg:col-span-4 bg-white border border-[#101714]/10 rounded-md p-5 space-y-4 self-start">
+        <aside className="xl:col-span-4 min-w-0 bg-white border border-[#101714]/10 rounded-lg p-5 space-y-4 self-start shadow-sm">
           <h2 className="text-sm font-semibold text-[#101714]">Gebäudehierarchie</h2>
           <div className="text-xs space-y-2 font-mono">
             <div className="text-[#6E8276]">Projekt: {activeProject.name}</div>
@@ -206,22 +206,32 @@ export const ProductTwinView: React.FC = () => {
             </div>
           </div>
 
-          {activeComponent?.photos[0] && (
+          {activeComponent && (
             <div className="pt-3 border-t border-[#101714]/10 space-y-1.5">
               <div className="text-xs font-medium text-[#101714]">Dokumentationsfoto</div>
-              <img
+              {activeComponent.photos[0] ? (<><img
                 src={activeComponent.photos[0].url}
                 alt={activeComponent.photos[0].caption}
                 referrerPolicy="no-referrer"
-                className="w-full h-44 object-cover rounded border border-[#101714]/10"
+                className="w-full aspect-[16/9] object-cover rounded border border-[#101714]/10"
               />
-              <div className="text-[11px] text-[#6E8276]">{activeComponent.photos[0].caption}</div>
+              <div className="text-xs text-[#6E8276]">{activeComponent.photos[0].caption}</div></>) : (
+                <div className="rounded-md border border-dashed border-[#101714]/20 bg-[#F7F5EF] p-5 space-y-2">
+                  <svg viewBox="0 0 240 110" className="w-full max-h-36" role="img" aria-label="Schematische Fassadenansicht, keine Bestandsaufnahme">
+                    <rect x="34" y="12" width="172" height="86" rx="2" fill="#ffffff" stroke="#6E8276" strokeWidth="2" />
+                    <path d="M92 12V98 M148 12V98 M34 55H206" stroke="#063D2F" strokeWidth="5" />
+                    <path d="M45 25H79 M103 25H135 M159 25H193 M45 68H79 M103 68H135 M159 68H193" stroke="#C6A45A" strokeWidth="2" />
+                  </svg>
+                  <p className="text-xs font-medium text-[#101714]">Kein Dokumentationsfoto hinterlegt</p>
+                  <p className="text-xs text-[#6E8276]">Schematische Illustration – kein Bildnachweis und keine KI-Analyse.</p>
+                </div>
+              )}
             </div>
           )}
         </aside>
 
         {/* Right: Resource DNA + Quantity Engine */}
-        <div className="lg:col-span-8 space-y-6">
+        <div className="xl:col-span-8 min-w-0 space-y-6">
           {!activeComponent ? (
             <div className="bg-white border border-[#101714]/10 rounded-md p-8 text-center text-xs text-[#6E8276]">
               Kein Bauteil ausgewählt.
@@ -229,7 +239,7 @@ export const ProductTwinView: React.FC = () => {
           ) : (
             <>
               {/* Resource DNA Core Metadata */}
-              <section className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-4">
+              <section className="bg-white border border-[#101714]/10 rounded-lg p-5 space-y-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#101714]/10 pb-3">
                   <div>
                     <div className="text-[11px] font-mono text-[#6E8276]">
@@ -242,7 +252,7 @@ export const ProductTwinView: React.FC = () => {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="product-twin-fields grid gap-3 text-sm" data-testid="product-twin-fields">
                   <div>
                     <label className="block text-[#6E8276] mb-1">Hersteller</label>
                     <input
@@ -330,8 +340,8 @@ export const ProductTwinView: React.FC = () => {
               </section>
 
               {/* Deterministic Quantity Engine */}
-              <section className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-4">
-                <div className="flex items-center justify-between border-b border-[#101714]/10 pb-3">
+              <section id="mission-quantity" tabIndex={-1} className="bg-white border border-[#101714]/10 rounded-lg p-5 space-y-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#101714]/10 pb-3">
                   <h3 className="text-sm font-semibold text-[#101714] flex items-center gap-2">
                     <Calculator className="w-4 h-4 text-[#063D2F]" />
                     <span>Deterministische Quantity Engine (außerhalb des Sprachmodells)</span>
@@ -340,7 +350,7 @@ export const ProductTwinView: React.FC = () => {
                 </div>
 
                 {/* Geometry Inputs */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
                   <div>
                     <label className="block text-[#6E8276] mb-1">Länge (m)</label>
                     <input

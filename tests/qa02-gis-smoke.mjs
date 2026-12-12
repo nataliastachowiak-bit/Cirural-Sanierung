@@ -12,11 +12,11 @@ try {
  let ready=false;
  for(let i=0;i<60;i++){if(server.exitCode!==null)throw Error('Server exited');try{ready=(await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).ok;if(ready)break;}catch{}await sleep(500);}
  assert.ok(ready,'Server ready');
- for(const [street,expected,status,count] of [['Valid',200,'VERIFIED',1],['Ambiguous',200,'AMBIGUOUS',2],['Empty',200,'UNAVAILABLE',0],['Invalid',200,'UNAVAILABLE',0],['Failure',502,'UNAVAILABLE',0],['Offline',503,'UNAVAILABLE',0]]){
-  const [http,data]=await post('/api/geo/geocode',{street,city:'Synthetic test city'});
-  assert.equal(http,expected,street);assert.equal(data.status,status,street);assert.equal(data.matches.length,count,street);console.log('PASS geocode '+street);
+ for(const [street,expected,status,count] of [['Valid',200,'VERIFIED',1],['Ambiguous',200,'AMBIGUOUS',2],['WrongNumber',200,'AMBIGUOUS',1],['WrongCountry',200,'UNAVAILABLE',0],['Empty',200,'UNAVAILABLE',0],['Fallback',200,'VERIFIED',1],['WrongPostcode',200,'AMBIGUOUS',1],['Invalid',200,'UNAVAILABLE',0],['Failure',502,'UNAVAILABLE',0],['Offline',503,'UNAVAILABLE',0]]){
+  const [http,data]=await post('/api/geo/geocode',{street,houseNumber:'42',postalCode:'12345',city:'Synthetic test city',country:'Deutschland'});
+  assert.equal(http,expected,street);assert.equal(data.status,status,street);assert.equal(data.matches.length,count,street);if(street==='WrongPostcode')assert.match(data.message,/nicht exakt bestätigt/);console.log('PASS geocode '+street);
  }
- assert.equal((await post('/api/geo/geocode',{street:' ',city:'Test'}))[0],400);
+ assert.equal((await post('/api/geo/geocode',{street:' ',houseNumber:'42',city:'Test'}))[0],400);
  assert.equal((await post('/api/geo/building-context',{lat:91,lon:8}))[0],400);
  console.log('PASS input validation');
  for(const [lat,expected,status,found] of [[51,200,'AVAILABLE',true],[52,200,'PARTIAL',false],[53,502,'UNAVAILABLE',undefined],[54,503,'UNAVAILABLE',undefined]]){

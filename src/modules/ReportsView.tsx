@@ -1,4 +1,4 @@
-import {withProjectFacadeProofGate} from '../lib/facadeProofGate';
+import {withProjectFacadeProofGate,projectProofCounts} from '../lib/facadeProofGate';
 import {serializeProfessionalWorkbook} from '../lib/professionalWorkbook';
 import { appendBuildingSheets } from '../lib/buildingReport';
 import { csvRows, componentDecisions } from '../lib/reportSafety';
@@ -40,6 +40,7 @@ export const ReportsView: React.FC = () => {
     );
   }
 
+  const proofs=projectProofCounts(activeProject,activeBuilding.id);
   const decisionHistory = componentDecisions(activeProject,activeComponent?.id);
   const latestDecision = decisionHistory[0];
   const scopedReports = state.reports.filter(r=>r.projectId===activeProject.id&&r.componentId===(activeComponent?.id??'')).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
@@ -264,8 +265,7 @@ export const ReportsView: React.FC = () => {
               12.–14. Datenqualität, Lücken & Prüfanforderungen
             </h3>
             <div className="font-mono">
-              Pflichtfelder: {dq.completenessPct} % · Quellenquote: {dq.documentedSourcesPct} % · Offene Nachweise:{' '}
-              {dq.openExpertProofsCount}
+              Pflichtfelder: {dq.completenessPct} % · Quellenquote: {dq.documentedSourcesPct} % · Eindeutige offene Nachweise (Gebäude): {proofs.unique} · Variantenbezogene Prüfanforderungen: {proofs.variantRequirements}
             </div>
             <ul className="list-disc pl-4 space-y-0.5 text-[#9A5B13]">
               {activeComponent?.openInspectionRequirements.map((req, i) => (

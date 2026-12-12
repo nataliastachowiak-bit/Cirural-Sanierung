@@ -8,12 +8,14 @@ import {
   Pencil,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { isParticipantMode } from '../lib/participantMode';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
   calculateComponentQuantities,
   calculateScenarioCosts,
   evaluateProjectDataQuality,
 } from '../engine/calculations';
+import { facadeProofGaps } from '../lib/facadeProofGate';
 import type { Project } from '../types/resourceloop';
 
 export const DashboardView: React.FC = () => {
@@ -27,6 +29,7 @@ export const DashboardView: React.FC = () => {
     archiveProject,
   } = useWorkspace();
 
+  const participant = isParticipantMode();
   const t = TRANSLATIONS[language];
   const [filterMode, setFilterMode] = useState<'ALL' | 'REAL' | 'DEMO' | 'ARCHIVED'>('ALL');
   const [showNewModal, setShowNewModal] = useState(false);
@@ -59,6 +62,7 @@ export const DashboardView: React.FC = () => {
     let missingProofs = 0;
     let openDataGaps = 0;
     let documentedPotentialKg = 0;
+    let completeMassComponents = 0;
 
     // Forecast vs realized savings calculated strictly from documented scenarios & benchmark replacement
     let forecastPreservedMassKg = 0;
@@ -76,6 +80,13 @@ export const DashboardView: React.FC = () => {
       componentsCount += p.components.length;
       const dq = evaluateProjectDataQuality(p);
       missingProofs += dq.openExpertProofsCount;
+      p.components.forEach(c => {
+        const scenarios=p.scenarios.filter(s=>s.componentId===c.id);
+        const gaps=new Map((scenarios.length?scenarios.flatMap(s=>facadeProofGaps(c,s)):facadeProofGaps(c)).map(g=>[g.key,g]));
+        for(const g of gaps.values()) {
+          if(!c.openInspectionRequirements.includes(g.title)&&!scenarios.some(s=>s.technicalConstraints.some(t=>t.title===g.title&&(t.status==='UNKNOWN'||t.status==='EXPERT_REVIEW_REQUIRED'))))missingProofs++;
+        }
+      });
       openDataGaps += dq.criticalDataGapsCount;
 
       const approvedDecisions = p.decisions.filter((d) => d.approval.decisionStatus === 'APPROVED');
@@ -86,7 +97,8 @@ export const DashboardView: React.FC = () => {
 
       p.components.forEach((c) => {
         const qty = calculateComponentQuantities(c);
-        if (qty.totalMassKg !== null) {
+        if (qty.totalMassKg !== null && qty.massCompleteness==='COMPLETE') {
+          completeMassComponents++;
           documentedPotentialKg += qty.totalMassKg;
         }
 
@@ -130,7 +142,7 @@ export const DashboardView: React.FC = () => {
       completedDecisions,
       missingProofs,
       openDataGaps,
-      documentedPotentialKg: Math.round(documentedPotentialKg),
+      documentedPotentialKg: componentsCount>0&&completeMassComponents===componentsCount?Math.round(documentedPotentialKg):null,
       hasForecastSavings,
       forecastPreservedMassKg: Math.round(forecastPreservedMassKg),
       forecastAvoidedCo2eKg: Math.round(forecastAvoidedCo2eKg),
@@ -188,7 +200,7 @@ export const DashboardView: React.FC = () => {
           <p className="text-sm text-[#6E8276]">{t.dashboard.subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        {!participant && <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setShowNewModal(true)}
@@ -197,7 +209,7 @@ export const DashboardView: React.FC = () => {
             <FolderPlus className="w-4 h-4 text-[#C6A45A]" />
             <span>{t.dashboard.newProject}</span>
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* Portfolio Metrics Strip (8 Core KPIs) */}
@@ -211,8 +223,8 @@ export const DashboardView: React.FC = () => {
           { label: t.dashboard.openGaps, value: portfolioStats.openDataGaps, unit: '' },
           {
             label: t.dashboard.documentedPotentials,
-            value: portfolioStats.documentedPotentialKg.toLocaleString('de-DE'),
-            unit: 'kg',
+            value: portfolioStats.documentedPotentialKg===null?'UNKNOWN':portfolioStats.documentedPotentialKg.toLocaleString('de-DE'),
+            unit: portfolioStats.documentedPotentialKg===null?'':'kg',
           },
           { label: t.dashboard.completedDecisions, value: portfolioStats.completedDecisions, unit: '' },
         ].map((kpi) => (
@@ -336,13 +348,13 @@ export const DashboardView: React.FC = () => {
         {visibleProjects.length === 0 ? (
           <div className="bg-white border border-[#101714]/10 rounded-md p-8 text-center space-y-3">
             <p className="text-sm text-[#6E8276]">Keine Projekte in dieser Ansicht vorhanden.</p>
-            <button
+            {!participant && <button
               type="button"
               onClick={() => setShowNewModal(true)}
               className="px-4 py-2 rounded-md bg-[#063D2F] text-white text-xs font-medium"
             >
               {t.dashboard.newProject}
-            </button>
+            </button>}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -441,7 +453,7 @@ export const DashboardView: React.FC = () => {
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
 
-                    <div className="flex items-center gap-1">
+                    {!participant && <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setEditingProject(proj)}
@@ -468,7 +480,7 @@ export const DashboardView: React.FC = () => {
                           <Archive className="w-3.5 h-3.5" />
                         </button>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 </article>
               );

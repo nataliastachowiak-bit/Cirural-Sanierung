@@ -1,4 +1,9 @@
+import {isParticipantMode,participantNav} from './lib/participantMode';
+import { LocationSurpriseSetup, LocationSurpriseLanding, hasLocationInvitation } from './modules/LocationSurprise';
 import React from 'react';
+import { GeoPhotoSetup, GeoPhotoRoom, hasGeoPhotoRoom } from './modules/GeoPhotoRoom';
+import {ValidationDashboard} from './modules/ValidationDashboard';
+import { CircularMissionFrame } from './modules/CircularMissionFrame';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { AppShell } from './components/layout/AppShell';
 import { AiCopilotDrawer } from './components/copilot/AiCopilotDrawer';
@@ -18,6 +23,7 @@ import { SettingsView } from './modules/SettingsView';
 const ActiveModuleRouter: React.FC = () => {
   const { activeNav } = useWorkspace();
 
+  if(isParticipantMode()&&!participantNav.has(activeNav))return <DashboardView />;
   switch (activeNav) {
     case 'dashboard':
       return <DashboardView />;
@@ -49,12 +55,17 @@ const ActiveModuleRouter: React.FC = () => {
 };
 
 export default function App() {
+  if (!isParticipantMode() && window.location.hash === '#geophoto-setup') return <GeoPhotoSetup />;
+  if (!isParticipantMode() && hasGeoPhotoRoom()) return <GeoPhotoRoom />;
+  if (!isParticipantMode() && window.location.pathname === '/validation') return <ValidationDashboard />;
+  if (!isParticipantMode() && window.location.hash === '#location-setup') return <LocationSurpriseSetup />;
+  if (!isParticipantMode() && hasLocationInvitation()) return <LocationSurpriseLanding />;
   return (
     <WorkspaceProvider>
       <AppShell>
-        <ActiveModuleRouter />
+        <CircularMissionFrame><ActiveModuleRouter /></CircularMissionFrame>
       </AppShell>
-      <AiCopilotDrawer />
+      {!isParticipantMode() && <AiCopilotDrawer />}
     </WorkspaceProvider>
   );
 }

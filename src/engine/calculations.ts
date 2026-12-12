@@ -480,6 +480,19 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
   let criticalDataGapsCount = 0;
   let openExpertProofsCount = 0;
 
+  // A documented source must belong to a usable mandatory slot. Observations are
+  // tracked separately and cannot inflate the mandatory-slot denominator.
+  const usable=(status:DataQualityStatus)=>!['UNKNOWN','CONFLICT','AI_HYPOTHESIS'].includes(status);
+  const slot=(filled:boolean,status:DataQualityStatus,hasSource=false)=>{
+    totalMandatorySlots++;
+    const effective=filled?status:'UNKNOWN';
+    statusBreakdown[effective]++;
+    if(filled&&usable(status)){
+      filledMandatorySlots++;
+      if(hasSource)documentedSourceSlots++;
+    }else criticalDataGapsCount++;
+    if(status==='CONFLICT')conflictCount++;
+  };
   project.buildings.forEach((b) => {
     const slots: Array<{ filled: boolean; status: DataQualityStatus; hasSource: boolean }> = [
       {
@@ -503,14 +516,7 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
         hasSource: Boolean(b.profile.knownConstructionType.sourceLabel),
       },
     ];
-    slots.forEach((s) => {
-      totalMandatorySlots++;
-      statusBreakdown[s.status]++;
-      if (s.filled) filledMandatorySlots++;
-      else criticalDataGapsCount++;
-      if (s.hasSource) documentedSourceSlots++;
-      if (s.status === 'CONFLICT') conflictCount++;
-    });
+    slots.forEach(s=>slot(s.filled,s.status,s.hasSource));
 
     b.climateRisks.forEach((r) => {
       if (r.availabilityStatus !== 'AVAILABLE' || r.hazardClass === 'UNKNOWN') {
@@ -520,27 +526,16 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
   });
 
   project.components.forEach((c) => {
-    totalMandatorySlots += 4;
-    if (c.manufacturer) {
-      filledMandatorySlots++;
-      documentedSourceSlots++;
-    }
-    if (c.installationYear !== null) filledMandatorySlots++;
-    if (c.dimensions.lengthM > 0 && c.dimensions.heightM > 0) {
-      filledMandatorySlots++;
-      statusBreakdown.USER_PROVIDED++;
-    }
-    if (c.layers.length > 0) filledMandatorySlots++;
+    const manufacturer=Boolean(c.manufacturer.trim())&&!/^(unknown|unbekannt)$/i.test(c.manufacturer.trim());
+    const year=c.installationYear!==null&&Number.isInteger(c.installationYear)&&c.installationYear>0;
+    const geometry=calculateComponentQuantities(c).valid;
+    slot(manufacturer,'USER_PROVIDED');
+    slot(year,'USER_PROVIDED');
+    slot(geometry,'USER_PROVIDED');
+    slot(c.layers.length>0,'USER_PROVIDED');
 
     c.layers.forEach((l) => {
-      totalMandatorySlots++;
-      statusBreakdown[l.densityStatus]++;
-      if (l.densityKgM3 !== null && l.densityStatus !== 'UNKNOWN') {
-        filledMandatorySlots++;
-        if (l.densitySource) documentedSourceSlots++;
-      } else {
-        criticalDataGapsCount++;
-      }
+      slot(l.densityKgM3!==null&&Number.isFinite(l.densityKgM3)&&l.densityKgM3>0,l.densityStatus,Boolean(l.densitySource?.trim()));
       if (l.gwpStatus === 'UNKNOWN') {
         criticalDataGapsCount++;
       }
@@ -549,7 +544,7 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
     Object.values(c.observations).forEach((obs) => {
       statusBreakdown[obs.status]++;
       if (obs.status === 'CONFLICT') conflictCount++;
-      if (obs.sourceId || obs.sourceLabel || obs.documentRef) documentedSourceSlots++;
+      // Observation sources do not count as mandatory-slot sources.
     });
 
     c.hypotheses.forEach((h) => {
@@ -579,7 +574,7 @@ export function evaluateProjectDataQuality(project: Project): DataQualityMetrics
   const completenessPct =
     totalMandatorySlots === 0 ? 0 : Math.round((filledMandatorySlots / totalMandatorySlots) * 100);
   const documentedSourcesPct =
-    totalMandatorySlots === 0 ? 0 : Math.min(100, Math.round((documentedSourceSlots / totalMandatorySlots) * 100));
+    totalMandatorySlots === 0 ? 0 : Math.round((documentedSourceSlots / totalMandatorySlots) * 100);
 
   return {
     completenessPct,
