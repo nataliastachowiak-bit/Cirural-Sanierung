@@ -1,6 +1,7 @@
 import {isParticipantMode,participantNav} from './lib/participantMode';
 import { LocationSurpriseSetup, LocationSurpriseLanding, hasLocationInvitation } from './modules/LocationSurprise';
 import React from 'react';
+import {ValidationDashboard} from './modules/ValidationDashboard';
 import { CircularMissionFrame } from './modules/CircularMissionFrame';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { AppShell } from './components/layout/AppShell';
@@ -53,6 +54,7 @@ const ActiveModuleRouter: React.FC = () => {
 };
 
 export default function App() {
+  if (!isParticipantMode() && window.location.pathname === '/validation') return <ValidationDashboard />;
   if (!isParticipantMode() && window.location.hash === '#location-setup') return <LocationSurpriseSetup />;
   if (!isParticipantMode() && hasLocationInvitation()) return <LocationSurpriseLanding />;
   return (
