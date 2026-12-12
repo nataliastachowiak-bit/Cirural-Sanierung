@@ -31,6 +31,13 @@ test('protected pilot HTTP security and isolated storage',async()=>{
   const navigation={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
   expect((await call('/',navigation)).status).toBe(401);
   expect((await call('/',{...navigation,Authorization:auth})).status).toBe(200);
+  // Permit authenticated document entry from external links, never cross-origin API access.
+  expect((await call('/validation?utm_source=chatgpt.com',navigation)).status).toBe(401);
+  expect((await call('/validation?utm_source=chatgpt.com',{...navigation,Authorization:auth})).status).toBe(200);
+  expect((await call('/validation',{...navigation,Authorization:auth,Origin:'https://foreign.invalid'})).status).toBe(403);
+  expect((await call('/validation',{...navigation,Authorization:auth,'Sec-Fetch-Dest':'iframe'})).status).toBe(403);
+  expect((await call('/api/pilot/validation/results',{...navigation,Authorization:auth})).status).toBe(403);
+  expect((await call('/api/pilot/validation/classify',{...navigation,Authorization:auth,Origin:'https://foreign.invalid'},'POST',{})).status).toBe(403);
   expect((await call('/api/workspace',{...navigation,Authorization:auth})).status).toBe(403);
   expect((await call('/api/pilot/location-surprise/create',{...navigation,Authorization:auth,Origin:'https://foreign.invalid'},'POST',{})).status).toBe(403);
   expect((await call('/',{...navigation,Authorization:auth,Origin:'https://foreign.invalid'})).status).toBe(403);
