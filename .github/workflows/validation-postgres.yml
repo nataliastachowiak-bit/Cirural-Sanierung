@@ -1,7 +1,7 @@
 name: VAL-05 PostgreSQL isolated integration
 on:
   push:
-    branches: [integration/neon-pilot-2026-12-12, pilot/ihk-protected]
+    branches: [integration/neon-pilot-2026-12-12, pilot/ihk-protected, fix/restore-help-telemetry-2026-12-12]
   workflow_dispatch:
 permissions:
   contents: read

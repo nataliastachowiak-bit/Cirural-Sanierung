@@ -16,7 +16,7 @@ it('KPI excludes selftests and unclassified, preserves missing values',()=>{
  expect(validationKpis(rows.slice(1))).toMatchObject({participants:0,success:null,errorRate:null,averageSeconds:null,usefulness:null});
 });
 it('XLSX reopens with exact rows, correct cells and raw values; JSON validates',async()=>{
- const rows=[row('participant'),row('selftest','Y')];
+ const rows=[row('participant'),row('selftest','Y')]; rows[1].measurement.entries[1].helpUses=2;
  const buf=await buildValidationWorkbook(rows,at),wb=new ExcelJS.Workbook();
  await wb.xlsx.load(buf as unknown as Parameters<typeof wb.xlsx.load>[0]);
  expect(wb.worksheets.map(s=>s.name)).toEqual(['Auswertung','Messprotokolle','Aufgaben']);
@@ -39,10 +39,19 @@ describe.skipIf(!adminUrl)('disposable PostgreSQL restore and reviewer role',()=
  afterAll(async()=>{await closeValidationReview();await review.end();await db.end();});
  it('restores, checks identical retry, rejects conflicts atomically, enforces reviewer permissions',async()=>{
  const first=row('participant'), second=row('selftest','Y');
+ // Mixed historical and current measurements must survive export and restore exactly.
+ second.measurement.entries[0].helpUses=0;
+ second.measurement.entries[1].helpUses=3;
+ second.measurement.entries[2].helpUses=1;
+ const invalid=structuredClone(second);
+ invalid.measurement.entries[0].helpUses=-1;
+ expect(()=>parseValidationBackup(validationBackup([invalid],at))).toThrow();
+ invalid.measurement.entries[0].helpUses=10001;
+ expect(()=>parseValidationBackup(validationBackup([invalid],at))).toThrow();
  const b=validationBackup([first,second],at);
  expect(await restoreValidationBackup(db,b)).toEqual({inserted:2,existing:0});
  expect(await restoreValidationBackup(db,b)).toEqual({inserted:0,existing:2});
- const snapshot=await listValidationResults();expect(snapshot.rows.find(r=>r.runId===first.runId)?.classification).toBe('participant');
+ const snapshot=await listValidationResults();expect(snapshot.rows.find(r=>r.runId===second.runId)?.measurement).toEqual(second.measurement);expect(snapshot.rows.find(r=>r.runId===first.runId)?.measurement).toEqual(first.measurement);expect(snapshot.rows.find(r=>r.runId===first.runId)?.classification).toBe('participant');
  expect(await classifyValidationResult(first.runId,'selftest')).toBe(true);
  expect((await listValidationResults()).rows.find(r=>r.runId===first.runId)?.classification).toBe('selftest');
  const fresh=row('unclassified');

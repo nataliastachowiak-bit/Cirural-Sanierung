@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import type {Pool} from 'pg';
 const modules=['dashboard','projects','building_intelligence','smart_scanner','product_twin','material_intelligence','decision_compass','scenario_comparison','decision_memory','data_trust','reports','settings'] as const;
-const entry=z.object({id:z.enum(['M01','M02','M03']),elapsedMs:z.number().int().min(0).max(86400000),outcome:z.enum(['answered','skipped','aborted']),answers:z.array(z.union([z.number().min(0).max(1e9),z.enum(['yes','no'])])).max(2),correct:z.boolean().nullable(),modules:z.array(z.enum(modules)).max(12)}).strict();
+const entry=z.object({id:z.enum(['M01','M02','M03']),elapsedMs:z.number().int().min(0).max(86400000),outcome:z.enum(['answered','skipped','aborted']),answers:z.array(z.union([z.number().min(0).max(1e9),z.enum(['yes','no'])])).max(2),correct:z.boolean().nullable(),helpUses:z.number().int().min(0).max(10000).optional(),modules:z.array(z.enum(modules)).max(12)}).strict();
 const measurement=z.object({version:z.literal('RL-CGM-01'),runId:z.string().uuid(),caseId:z.enum(['X','Y']),entries:z.array(entry).min(1).max(3),rating:z.number().int().min(1).max(5).nullable(),usability:z.number().int().min(1).max(5).nullable().optional(),status:z.enum(['completed','aborted']),totalTaskMs:z.number().int().min(0).max(259200000)}).strict();
 const row=z.object({runId:z.string().uuid(),receivedAt:z.iso.datetime({offset:true}),source:z.enum(['participant','protected']),classification:z.enum(['unclassified','selftest','participant']),measurement}).strict();
 const schema=z.object({format:z.literal('RL-VALIDATION-BACKUP-01'),exportedAt:z.iso.datetime({offset:true}),recordCount:z.number().int().min(0).max(1000),rows:z.array(row).max(1000)}).strict();
