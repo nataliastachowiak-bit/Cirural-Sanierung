@@ -1,6 +1,7 @@
 import {buildValidationWorkbook,validationBackup} from './src/lib/validationExport';
 import {reviewConfigured,listValidationResults,classifyValidationResult} from './src/lib/validationReview';
 import {missionPostgresConfigured,saveMissionToPostgres} from './src/lib/missionPostgres';
+import {logValidationRoleReadiness} from './src/lib/validationRoleReadiness';
 import {mountGeoPhoto} from './src/lib/geoPhotoServer';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
 import {createPilotSeed} from './src/data/pilotSeed';
@@ -902,6 +903,7 @@ VERBINDLICHE REGELN:
 
   app.listen(PORT, PILOT?'0.0.0.0':'127.0.0.1', () => {
     console.log(`ResourceLoop AI Server listening on http://localhost:${PORT}`);
+    if(PILOT)void logValidationRoleReadiness();
   });
 }
 
