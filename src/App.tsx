@@ -19,9 +19,9 @@ import { ReportsView } from './modules/ReportsView';
 import { SettingsView } from './modules/SettingsView';
 
 const ActiveModuleRouter: React.FC = () => {
-  const { activeNav } = useWorkspace();
+  const { activeNav, participantDiscoveryReady } = useWorkspace();
 
-  if(isParticipantMode()&&!participantNav.has(activeNav))return <DashboardView />;
+  if(isParticipantMode()&&!participantNav.has(activeNav)&&!(participantDiscoveryReady&&activeNav==='building_intelligence'))return <DashboardView />;
   switch (activeNav) {
     case 'dashboard':
       return <DashboardView />;
