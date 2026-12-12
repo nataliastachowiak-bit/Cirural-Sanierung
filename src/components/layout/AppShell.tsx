@@ -32,6 +32,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     setLanguage,
     activeNav,
     setActiveNav,
+    participantDiscoveryReady,
     copilotOpen,
     setCopilotOpen,
     activeProject,
@@ -119,7 +120,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* Navigation Links */}
         <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1" aria-label="Hauptnavigation">
-          {navItems.filter(item=>!isParticipantMode()||participantNav.has(item.id)).map((item) => {
+          {navItems.filter(item=>!isParticipantMode()||participantNav.has(item.id)||(participantDiscoveryReady&&item.id==='building_intelligence')).map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
             return (
