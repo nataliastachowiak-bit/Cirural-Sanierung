@@ -10,13 +10,21 @@ const room = z.object({ roomId:uuid, readerHash:hex, writerHash:hex }).strict().
 const access = z.object({roomId:uuid, token:hex}).strict();
 const encrypted = z.object({photoId:uuid, iv:z.string().regex(/^[a-f0-9]{24}$/), cipher:z.string().min(24).max(1_500_000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict();
 const upload = access.extend({photo:encrypted}).strict();
+// Log only an allow-listed technical error code. Never log the connection URL,
+ // room IDs, tokens, encrypted payloads, or database error messages.
+function photoStorageFailure(action:string,error:unknown){
+  const code=typeof error==='object'&&error!==null&&'code' in error?String(error.code):'';
+  const safe=/^[0-9A-Z]{5}$/.test(code)||['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND','EAI_AGAIN','EHOSTUNREACH','ERR_INVALID_URL','SELF_SIGNED_CERT_IN_CHAIN','UNABLE_TO_VERIFY_LEAF_SIGNATURE','GEOPHOTO_CONFIG_MISSING'].includes(code)?code:'UNCLASSIFIED';
+  const configured=Boolean(process.env.RESOURCELOOP_GEOPHOTO_DATABASE_URL?.trim());
+  console.warn('[GeoPhoto] storage unavailable',{action,code:safe,configured});
+}
 let pool:Pool|undefined;
 function db(){
   const connectionString=process.env.RESOURCELOOP_GEOPHOTO_DATABASE_URL?.trim();
-  if(!connectionString)throw Error('GeoPhoto database not configured');
+  if(!connectionString)throw Object.assign(Error('GeoPhoto database not configured'),{code:'GEOPHOTO_CONFIG_MISSING'});
   if(!pool){
     pool=new Pool({connectionString,max:2,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000,query_timeout:7000});
-    pool.on('error',()=>{});
+    pool.on('error',(error)=>photoStorageFailure('pool',error));
   }
   return pool;
 }
@@ -32,7 +40,7 @@ export function mountGeoPhoto(app:Express){
       const result=await db().query('INSERT INTO resourceloop_geophoto.rooms (room_id,reader_hash,writer_hash) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING room_id',[p.data.roomId,p.data.readerHash,p.data.writerHash]);
       if(result.rowCount!==1)return res.status(409).json({error:'Room exists'});
       return res.status(201).json({ok:true});
-    }catch{return res.status(503).json({error:'GeoPhoto storage unavailable'});}
+    }catch(error){photoStorageFailure('create',error);return res.status(503).json({error:'GeoPhoto storage unavailable'});}
   });
   app.post(prefix+'/list',async(req,res)=>{
     const p=access.safeParse(req.body);
@@ -42,7 +50,7 @@ export function mountGeoPhoto(app:Express){
       if(auth.rowCount!==1)return res.status(404).json({error:'Room unavailable'});
       const rows=await db().query('SELECT photo_id AS "photoId",created_at AS "createdAt" FROM resourceloop_geophoto.photos WHERE room_id=$1 ORDER BY created_at,photo_id LIMIT 30',[p.data.roomId]);
       return res.json({photos:rows.rows});
-    }catch{return res.status(503).json({error:'GeoPhoto storage unavailable'});}
+    }catch(error){photoStorageFailure('list',error);return res.status(503).json({error:'GeoPhoto storage unavailable'});}
   });
   app.post(prefix+'/get',async(req,res)=>{
     const p=access.extend({photoId:uuid}).strict().safeParse(req.body);
@@ -51,7 +59,7 @@ export function mountGeoPhoto(app:Express){
       const r=await db().query('SELECT p.photo_id AS "photoId",p.iv,p.cipher FROM resourceloop_geophoto.photos p JOIN resourceloop_geophoto.rooms r ON p.room_id=r.room_id WHERE r.room_id=$1 AND (r.reader_hash=$2 OR r.writer_hash=$2) AND p.photo_id=$3',[p.data.roomId,digest(p.data.token),p.data.photoId]);
       if(r.rowCount!==1)return res.status(404).json({error:'Photo unavailable'});
       return res.json(r.rows[0]);
-    }catch{return res.status(503).json({error:'GeoPhoto storage unavailable'});}
+    }catch(error){photoStorageFailure('get',error);return res.status(503).json({error:'GeoPhoto storage unavailable'});}
   });
   app.post(prefix+'/upload',async(req,res)=>{
     const p=upload.safeParse(req.body);
@@ -71,7 +79,7 @@ export function mountGeoPhoto(app:Express){
       await client.query('INSERT INTO resourceloop_geophoto.photos (room_id,photo_id,iv,cipher) VALUES ($1,$2,$3,$4)',[roomId,photo.photoId,photo.iv,photo.cipher]);
       await client.query('COMMIT');
       return res.status(201).json({ok:true});
-    }catch{if(client)await client.query('ROLLBACK').catch(()=>{});return res.status(503).json({error:'GeoPhoto storage unavailable'});}
+    }catch(error){photoStorageFailure('upload',error);if(client)await client.query('ROLLBACK').catch(()=>{});return res.status(503).json({error:'GeoPhoto storage unavailable'});}
     finally{client?.release();}
   });
   app.post(prefix+'/remove',async(req,res)=>{
@@ -80,7 +88,7 @@ export function mountGeoPhoto(app:Express){
     try{
       const r=await db().query('DELETE FROM resourceloop_geophoto.photos p USING resourceloop_geophoto.rooms r WHERE p.room_id=r.room_id AND r.room_id=$1 AND r.writer_hash=$2 AND p.photo_id=$3',[p.data.roomId,digest(p.data.token),p.data.photoId]);
       return res.status(r.rowCount===1?200:404).json({ok:r.rowCount===1});
-    }catch{return res.status(503).json({error:'GeoPhoto storage unavailable'});}
+    }catch(error){photoStorageFailure('remove',error);return res.status(503).json({error:'GeoPhoto storage unavailable'});}
   });
   app.post(prefix+'/revoke',async(req,res)=>{
     const p=access.safeParse(req.body);
@@ -88,6 +96,6 @@ export function mountGeoPhoto(app:Express){
     try{
       const r=await db().query('DELETE FROM resourceloop_geophoto.rooms WHERE room_id=$1 AND writer_hash=$2',[p.data.roomId,digest(p.data.token)]);
       return res.status(r.rowCount===1?200:404).json({ok:r.rowCount===1});
-    }catch{return res.status(503).json({error:'GeoPhoto storage unavailable'});}
+    }catch(error){photoStorageFailure('revoke',error);return res.status(503).json({error:'GeoPhoto storage unavailable'});}
   });
 }
