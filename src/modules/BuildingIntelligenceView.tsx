@@ -8,6 +8,21 @@ import { buildRiskRegister, sameRiskLocation } from '../lib/environmentalRegiste
 import { createBuildingIntelligencePdf, createBuildingIntelligenceWorkbook } from '../lib/buildingIntelligenceExport';
 import { serializeProfessionalWorkbook } from '../lib/professionalWorkbook';
 
+const buildingTypeOptions = ['Unbekannt', 'Einfamilienhaus', 'Mehrfamilienhaus', 'Wohn- und Geschäftsgebäude', 'Büro- und Verwaltungsgebäude', 'Industrie- und Produktionsgebäude', 'Lager- und Logistikgebäude', 'Handels- und Geschäftsgebäude', 'Schule / Bildungseinrichtung', 'Krankenhaus / Pflegeeinrichtung', 'Hotel / Beherbergungsgebäude', 'Sport- und Freizeitgebäude', 'Kultur- und Veranstaltungsgebäude', 'Landwirtschaftliches Gebäude', 'Sonstiges / individuelle Angabe'];
+const buildingUsageOptions = ['Unbekannt', 'Wohnen', 'Büronutzung', 'Büronutzung (Gewerbe)', 'Produktion / Werkstatt', 'Lagerung / Logistik', 'Einzelhandel / Dienstleistung', 'Bildung / Betreuung', 'Gesundheit / Pflege', 'Beherbergung / Gastronomie', 'Sport / Freizeit', 'Kultur / Veranstaltung', 'Landwirtschaft', 'Mischnutzung', 'Leerstand', 'Sonstiges / individuelle Angabe'];
+const customBuildingOption = 'Sonstiges / individuelle Angabe';
+function BuildingCategorySelect({id,label,value,options,onChange}:{id:string;label:string;value:string;options:string[];onChange:(value:string)=>void}){
+  const selection=options.includes(value)?value:customBuildingOption;
+  const inputStyle="w-full px-3 py-2 text-xs border border-[#101714]/20 rounded-md bg-white";
+  return <div className="min-w-0">
+    <label htmlFor={id} className="block text-xs text-[#6E8276] mb-1">{label}</label>
+    <select id={id} value={value.trim()?selection:'Unbekannt'} onChange={e=>onChange(e.target.value)} className={inputStyle}>
+      {options.map(option=><option key={option} value={option}>{option}</option>)}
+    </select>
+    {selection===customBuildingOption&&value.trim()!==''&&<input aria-label={label+' – individuelle Angabe'} maxLength={200} value={value===customBuildingOption?'':value} onChange={e=>onChange(e.target.value||customBuildingOption)} placeholder="Individuelle Angabe" className={inputStyle+' mt-2'}/>}
+  </div>;
+}
+
 function parseConstructionYear(value: string, unknown: boolean): number | null {
   const year = Number(value);
   return !unknown && value.trim() !== '' && Number.isInteger(year) && year >= 1000 && year <= new Date().getFullYear() ? year : null;
@@ -85,8 +100,8 @@ export const BuildingIntelligenceView: React.FC = () => {
     activeBuilding?.profile.constructionYear ? String(activeBuilding.profile.constructionYear) : ''
   );
   const [yearUnknown, setYearUnknown] = useState(activeBuilding?.profile.constructionYearUnknown ?? false);
-  const [buildingType, setBuildingType] = useState(activeBuilding?.profile.buildingType ?? 'Büro- und Verwaltungsgebäude');
-  const [buildingUsage, setBuildingUsage] = useState(activeBuilding?.profile.buildingUsage ?? 'Büronutzung');
+  const [buildingType, setBuildingType] = useState(activeBuilding?.profile.buildingType ?? 'Unbekannt');
+  const [buildingUsage, setBuildingUsage] = useState(activeBuilding?.profile.buildingUsage ?? 'Unbekannt');
   const [footprintArea, setFootprintArea] = useState(
     activeBuilding?.geometry.footprintAreaM2 ? String(activeBuilding.geometry.footprintAreaM2) : ''
   );
@@ -533,25 +548,10 @@ export const BuildingIntelligenceView: React.FC = () => {
             <p>Baujahr ist kein Schadstoffnachweis. Einbauzeit, Umbauten und fachkundige Erkundung vor Eingriff klären. Keine automatische Freigabe.</p>
             <p>Grundlagen: <a className="underline" href="https://www.baua.de/DE/Themen/Chemikalien-Biostoffe/Gefahrstoffe/Informationsportal-Asbest/FAQ/Asbest-FAQ" target="_blank" rel="noreferrer">BAuA Asbest</a> · <a className="underline" href="https://www.baua.de/DE/Angebote/Regelwerk/TRGS/TRGS" target="_blank" rel="noreferrer">TRGS 521</a></p>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-[#6E8276] mb-1">Gebäudetyp</label>
-              <input
-                type="text"
-                value={buildingType}
-                onChange={(e) => setBuildingType(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-[#101714]/20 rounded-md"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-[#6E8276] mb-1">Nutzung</label>
-              <input
-                type="text"
-                value={buildingUsage}
-                onChange={(e) => setBuildingUsage(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-[#101714]/20 rounded-md"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <BuildingCategorySelect id="building-type" label="Gebäudetyp" value={buildingType} options={buildingTypeOptions} onChange={next=>{if(next!==buildingType){setBuildingType(next);setBuildingUsage('Unbekannt');}}}/>
+            <BuildingCategorySelect id="building-usage" label="Nutzung" value={buildingUsage} options={buildingUsageOptions} onChange={setBuildingUsage}/>
+            <p className="sm:col-span-2 text-xs text-[#6E8276]">Gebäudetyp und tatsächliche Nutzung separat auswählen. Unbekannte Angaben bleiben offen. Änderungen mit „Gebäudeanalyse starten“ übernehmen.</p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
