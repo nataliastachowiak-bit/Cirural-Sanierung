@@ -49,7 +49,17 @@ try{
     assert(await mission.getByRole('button',{name:'Antwort abgeben',exact:true}).isDisabled(),'empty answer blocked');
     if(participant){
      await mission.getByText('Wo finde ich die Informationen?',{exact:true}).click();
-     await mission.getByRole('button',{name:'Zu '+name,exact:true}).click();
+     const labels={'Product Twin':'Zur Mengenberechnung','Szenarienvergleich':'Zum Nettokostenvergleich','Circular Decision Compass':'Zur technischen Prüfung'};
+     const targets={'Product Twin':'mission-quantity','Szenarienvergleich':'mission-cost-comparison','Circular Decision Compass':'mission-technical'};
+     const jump=mission.getByRole('button',{name:labels[name],exact:true});
+     await jump.click();
+     await mission.getByText('Du bist bereits im richtigen Modul.',{exact:true}).waitFor();
+     await mission.getByText('Gesuchter Bereich geöffnet.',{exact:true}).waitFor();
+     assert.equal(await page.evaluate(()=>document.activeElement?.id),targets[name]);
+     await page.getByRole('button',{name:/Zur Antwort zurück/}).click();
+     await jump.click();
+     await mission.getByText('Gesuchter Bereich geöffnet.',{exact:true}).waitFor();
+     await page.getByRole('button',{name:/Zur Antwort zurück/}).click();
     }else{
      const nav=page.getByRole('navigation',{name:'Hauptnavigation'});
      const button=nav.getByRole('button',{name,exact:true});
@@ -88,6 +98,7 @@ try{
     assert(result.entries[i].modules.includes(name),'Missing tracking: '+name);
     assert.equal(result.entries[i].correct,true);
     assert(result.entries[i].elapsedMs>0);
+    assert.equal(result.entries[i].helpUses,participant?1:0);
     console.log('PASS '+caseId+' '+result.entries[i].id+' '+name);
    }
    assert.equal(result.totalTaskMs,result.entries.reduce((n,e)=>n+e.elapsedMs,0));

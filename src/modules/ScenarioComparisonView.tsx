@@ -57,7 +57,7 @@ export const ScenarioComparisonView: React.FC = () => {
         <>
           {/* Charts Row */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-3">
+            <section id="mission-cost-comparison" tabIndex={-1} className="bg-white border border-[#101714]/10 rounded-md p-5 space-y-3">
               <h2 className="text-sm font-semibold text-[#101714]">
                 Kostenvergleich (Netto €) — unvollständige Varianten ohne Balkenwert
               </h2>

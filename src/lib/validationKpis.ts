@@ -1,5 +1,5 @@
 export type Classification='unclassified'|'selftest'|'participant';
-export type Entry={id:string;elapsedMs:number;outcome:string;answers:(string|number)[];correct:boolean|null;modules:string[]};
+export type Entry={id:string;elapsedMs:number;outcome:string;answers:(string|number)[];correct:boolean|null;modules:string[];helpUses?:number};
 export type Measurement={runId:string;caseId:string;version:string;entries:Entry[];rating:number|null;usability?:number|null;status:string;totalTaskMs:number};
 export type ReviewRow={runId:string;receivedAt:string;source:string;classification:Classification;measurement:Measurement};
 export function validationKpis(rows:ReviewRow[]){

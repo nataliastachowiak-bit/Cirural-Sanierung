@@ -340,7 +340,7 @@ export const ProductTwinView: React.FC = () => {
               </section>
 
               {/* Deterministic Quantity Engine */}
-              <section className="bg-white border border-[#101714]/10 rounded-lg p-5 space-y-4 shadow-sm">
+              <section id="mission-quantity" tabIndex={-1} className="bg-white border border-[#101714]/10 rounded-lg p-5 space-y-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#101714]/10 pb-3">
                   <h3 className="text-sm font-semibold text-[#101714] flex items-center gap-2">
                     <Calculator className="w-4 h-4 text-[#063D2F]" />
