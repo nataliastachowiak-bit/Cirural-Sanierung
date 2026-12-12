@@ -93,6 +93,18 @@ try{
    assert.equal(result.totalTaskMs,result.entries.reduce((n,e)=>n+e.elapsedMs,0));
    assert.equal(errors.length,0,errors.join('; '));
    if(participant){
+    const nav=page.getByRole('navigation',{name:'Hauptnavigation'});
+    await page.getByRole('heading',{name:'01 · Building Intelligence'}).waitFor();
+    assert.equal(await nav.getByRole('button',{name:'Building Intelligence',exact:true}).count(),1);
+    await page.getByRole('checkbox',{name:'Baujahr unbekannt'}).uncheck();
+    await page.getByPlaceholder('z. B. 1984').fill('1975');
+    await page.getByText(/Asbestverdacht: Baubeginn/).waitFor();
+    await page.getByRole('button',{name:'Gebäudeanalyse starten'}).click();
+    await page.getByText(/Lokale Gebäudeanalyse ohne externe GIS-Abfrage/).waitFor();
+    await page.getByPlaceholder('z. B. 1984').fill('2005');
+    assert.equal(await page.getByText(/Asbestverdacht: Baubeginn/).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Briefing mit Gemini generieren'}).count(),0);
+    console.log('PASS '+caseId+' Building Intelligence: local year-dependent risk hints and no external AI');
     const gis=page.getByRole('region',{name:'GIS Entdeckungsmission'});
     await gis.waitFor();
     assert.equal(await gis.getByRole('button',{name:'Adresse suchen'}).count(),0,'GIS needs consent');
