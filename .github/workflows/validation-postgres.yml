@@ -1,0 +1,46 @@
+name: VAL-05 PostgreSQL isolated integration
+on:
+  push:
+    branches: [integration/neon-pilot-2026-12-12, pilot/ihk-protected]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_ci_admin_only
+          POSTGRES_DB: validation_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --include=dev --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+      - name: Pilot security regression without external database
+        run: npx vitest run tests/pilot-security.test.ts
+      - name: Create isolated CI schema and restricted role
+        env:
+          PGPASSWORD: local_ci_admin_only
+        run: |
+          psql -h localhost -U postgres -d validation_ci -v ON_ERROR_STOP=1 -f db/validation-postgres.sql
+          psql -h localhost -U postgres -d validation_ci -v ON_ERROR_STOP=1 -c "ALTER ROLE resourceloop_validation_writer PASSWORD 'local_ci_writer_only';"
+          psql -h localhost -U postgres -d validation_ci -v ON_ERROR_STOP=1 -c "ALTER ROLE resourceloop_validation_review PASSWORD 'local_ci_review_only'; CREATE TABLE public.dg02_isolation_sentinel (id integer); REVOKE ALL ON public.dg02_isolation_sentinel FROM PUBLIC;"
+      - name: PostgreSQL integration (disposable CI database only)
+        env:
+          RESOURCELOOP_VALIDATION_DATABASE_URL: postgresql://resourceloop_validation_writer:local_ci_writer_only@localhost:5432/validation_ci
+        run: npx vitest run tests/mission-postgres.integration.test.ts
