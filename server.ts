@@ -381,7 +381,12 @@ async function startServer() {
         await new Promise(resolve=>setTimeout(resolve,1100));
         if(!PILOT||Date.now()-pilotLastGeocodeAt>=1100){
           if(PILOT)pilotLastGeocodeAt=Date.now();
-          const fallback=new URLSearchParams({format:'jsonv2',addressdetails:'1',limit:'5',q:query});
+          // Recover a plausible street/city match even when a supplied postcode is wrong.
+          // Original fields remain the verification criteria; a conflicting result is never VERIFIED.
+          const fallbackQuery=street.trim()&&city.trim()&&postalCode.trim()
+            ? [[street.trim(),houseNumber.trim()].filter(Boolean).join(' '),city.trim(),country.trim()].filter(Boolean).join(', ')
+            : query;
+          const fallback=new URLSearchParams({format:'jsonv2',addressdetails:'1',limit:'5',q:fallbackQuery});
           if(german)fallback.set('countrycodes','de');
           response=await fetch(endpoint+fallback.toString(),{...options,signal:AbortSignal.timeout(6000)});
           if(!response.ok)return res.status(502).json({status:'UNAVAILABLE',source:'OpenStreetMap Nominatim',message:`Geocoding-Dienst antwortete mit HTTP ${response.status}.`,matches:[]});
@@ -394,7 +399,7 @@ async function startServer() {
           status: 'UNAVAILABLE',
           source: 'OpenStreetMap Nominatim',
           retrievedAt: new Date().toISOString(),
-          message: 'Kein Adresstreffer. Bitte Schreibweise, Hausnummer und PLZ prüfen. Für eine Ortssuche Straße und Hausnummer leeren. Kein Gebäude wird angenommen.',
+          message: 'Keine passende Adresse gefunden. Bitte Straße, Hausnummer, PLZ und Ort prüfen (PLZ und Ort müssen zusammenpassen). Für eine Ortssuche Straße und Hausnummer leeren. Kein Gebäude wird angenommen.',
           matches: [],
         });
         return;
@@ -418,6 +423,7 @@ async function startServer() {
       const exact = matches.length === 1 && !!houseNumber.trim() && normalize(a?.house_number ?? '') === normalize(houseNumber) && normalize(road) === normalize(street) && (!postalCode.trim() || a?.postcode === postalCode.trim()) && locality.some(v => normalize(v!) === normalize(city));
       const result = {
         status: exact ? 'VERIFIED' : 'AMBIGUOUS',
+        message: exact ? 'Adressgenauer Treffer.' : 'Adresse nicht exakt bestätigt. Bitte Treffer mit Straße, Hausnummer, PLZ und Ort vergleichen; bei Abweichungen Eingabe korrigieren.',
         source: 'OpenStreetMap Nominatim (live)',
         retrievedAt: new Date().toISOString(),
         primary: matches[0],
