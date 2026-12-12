@@ -1,6 +1,6 @@
 import {buildValidationWorkbook,validationBackup} from './src/lib/validationExport';
-import {reviewConfigured,listValidationResults,classifyValidationResult} from './src/lib/validationReview';
-import {missionPostgresConfigured,saveMissionToPostgres} from './src/lib/missionPostgres';
+import {reviewConfigured,listValidationResults,classifyValidationResult,probeReviewRoleBinding} from './src/lib/validationReview';
+import {missionPostgresConfigured,saveMissionToPostgres,probeWriterRoleBinding} from './src/lib/missionPostgres';
 import {mountGeoPhoto} from './src/lib/geoPhotoServer';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
 import {createPilotSeed} from './src/data/pilotSeed';
@@ -206,6 +206,9 @@ async function startServer() {
   if(PILOT){
     mountLocationSurprise(app);
     mountGeoPhoto(app);
+    // Runtime checks use the same pools as actual writes and review reads; read-only evidence.
+    if(missionPostgresConfigured())void probeWriterRoleBinding();
+    if(reviewConfigured())void probeReviewRoleBinding();
     const seed=createPilotSeed('X');
     if(!validateWorkspace(seed))throw Error('Invalid pilot seed');
     saveAtomic(WORKSPACE_FILE,JSON.stringify({...seed,pilotResetId:randomUUID()},null,2));
