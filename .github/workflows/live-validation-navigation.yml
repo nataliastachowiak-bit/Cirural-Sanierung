@@ -1,0 +1,37 @@
+name: VAL-05.7 Live navigation and persistence regression
+on:
+  push:
+    branches: [qa/live-neon-synthetic-2026-12-12]
+    paths: ['.github/workflows/live-validation-navigation.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Live read-only access gates and existing synthetic retry
+        run: |
+          node --input-type=module <<'JS'
+          const origin='https://resourceloop-pilot.onrender.com';
+          const navigation={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
+          async function call(path,method='GET',body,headers={}){
+            return fetch(origin+path,{method,redirect:'manual',signal:AbortSignal.timeout(90000),headers:{...(body===undefined?{}:{Origin:origin,'Content-Type':'application/json'}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
+          }
+          function check(ok,label){if(!ok)throw Error(label);console.log('PASS '+label)}
+          const entry=await call('/validation?utm_source=chatgpt.com','GET',undefined,navigation);
+          check(entry.status===401,'external navigation requires pilot authentication HTTP '+entry.status);
+          for(const path of ['/api/pilot/validation/results','/api/pilot/validation/export.xlsx','/api/pilot/validation/backup.json']){
+            const r=await call(path,'GET',undefined,navigation);check(r.status===401,'unauthenticated denied '+path);
+          }
+          for(const caseId of ['X','Y']){
+            const session=await call('/api/participant/session','POST',{});
+            check(session.status===201,'synthetic session '+caseId);
+            const {token}=await session.json();
+            const runId='0f5a7b12-1212-4c26-8057-00000000000'+(caseId==='X'?'1':'2');
+            const measurement={version:'RL-CGM-01',runId,caseId,entries:[{id:'M01',elapsedMs:1000,outcome:'answered',answers:[24],correct:true,modules:['product_twin']},{id:'M02',elapsedMs:2000,outcome:'answered',answers:caseId==='X'?[47000,56500]:[48000,57500],correct:true,modules:['scenario_comparison']},{id:'M03',elapsedMs:3000,outcome:'answered',answers:['no'],correct:true,modules:['decision_compass']}],rating:4,usability:5,status:'completed',totalTaskMs:6000};
+            const r=await call('/api/participant/mission-results','POST',measurement,{'X-Participant-Session':token});
+            check(r.status===200,'existing record survives deployment '+caseId+' HTTP '+r.status);
+            check((await r.json()).storage==='POSTGRESQL','durable response '+caseId);
+          }
+          JS
