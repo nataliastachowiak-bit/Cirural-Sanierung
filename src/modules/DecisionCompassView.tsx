@@ -273,7 +273,8 @@ export const DecisionCompassView: React.FC = () => {
       ) : (
         <>
           {/* 5R Strategy Selector Strip + Separated Benchmark */}
-          <section className="space-y-3">
+          <section id="mission-strategy-selector" tabIndex={-1} className="space-y-3">
+            <p className="text-xs text-[#6E8276]">Kreislaufstrategien · vollständige Nettokosten</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {RENOVATION_STRATEGIES.filter((s) => s.isCircularStrategy).map((strat) => {
                 const scen = componentScenarios.find((s) => s.strategyCode === strat.code);
@@ -282,6 +283,8 @@ export const DecisionCompassView: React.FC = () => {
                 return (
                   <button
                     key={strat.code}
+                    id={'mission-strategy-'+strat.code}
+                    aria-pressed={isActive}
                     type="button"
                     onClick={() => setSelectedStrategy(strat.code)}
                     className={`text-left min-w-0 p-4 rounded-md border transition-colors flex flex-col justify-between gap-2 ${
@@ -302,7 +305,7 @@ export const DecisionCompassView: React.FC = () => {
                     <div className="pt-2 border-t border-current/10 flex flex-col items-start gap-1 w-full min-w-0 text-xs tabular-nums">
                       <span>
                         {c?.totalNetEur !== null && c?.totalNetEur !== undefined
-                          ? `${c.totalNetEur.toLocaleString('de-DE')} €`
+                          ? `${c.totalNetEur.toLocaleString('de-DE')} € netto`
                           : 'UNKNOWN €'}
                       </span>
                       <span className="max-w-full break-words text-[11px] leading-snug">{scen?.overallTechnicalStatus==='EXPERT_REVIEW_REQUIRED'?'Fachprüfung erforderlich':scen?.overallTechnicalStatus==='CONDITIONALLY_POSSIBLE'?'Bedingt möglich':scen?.overallTechnicalStatus==='EXCLUDED'?'Ausgeschlossen':scen?.overallTechnicalStatus==='PASSED'?'Prüfung bestanden':'UNKNOWN'}</span>
@@ -347,7 +350,7 @@ export const DecisionCompassView: React.FC = () => {
 
           {/* Active Strategy Detail Layers */}
           {activeScenario && costSummary && (
-            <section id="mission-technical" tabIndex={-1} className="bg-white border border-[#101714]/10 rounded-md overflow-hidden">
+            <section className="bg-white border border-[#101714]/10 rounded-md overflow-hidden">
               <div className="p-5 border-b border-[#101714]/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-base font-semibold text-[#101714]">{activeScenario.name}</h2>
@@ -365,6 +368,8 @@ export const DecisionCompassView: React.FC = () => {
                   ).map((t) => (
                     <button
                       key={t.id}
+                      id={'mission-layer-'+t.id}
+                      aria-pressed={layerTab===t.id}
                       type="button"
                       onClick={() => setLayerTab(t.id)}
                       className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap ${
@@ -380,7 +385,7 @@ export const DecisionCompassView: React.FC = () => {
               <div className="p-5 space-y-5">
                 {/* LAYER 1: TECHNICAL DECISION LAYER */}
                 {layerTab === 'TECHNICAL' && (
-                  <div className="space-y-5 text-xs">
+                  <div id="mission-technical" tabIndex={-1} className="space-y-5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded bg-[#F7F5EF] border border-[#101714]/10">
                       <div className="space-y-1">
                         <div className="text-[#6E8276]">
@@ -438,12 +443,12 @@ export const DecisionCompassView: React.FC = () => {
 
                 {/* LAYER 2: ECONOMIC DECISION LAYER */}
                 {layerTab === 'ECONOMIC' && (
-                  <div className="space-y-5 text-xs">
+                  <div id="mission-economic" tabIndex={-1} className="space-y-5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
                         <div className="p-3 rounded bg-[#F7F5EF] border border-[#101714]/10">
                           <div className="text-[#6E8276]">Gesamtkosten ({showGross ? 'Brutto' : 'Netto'})</div>
-                          <div className="text-lg font-mono font-semibold tabular-nums mt-0.5">
+                          <div id="mission-total-net-cost" className="text-lg font-mono font-semibold tabular-nums mt-0.5">
                             {costSummary.isComplete
                               ? `${(showGross ? costSummary.totalGrossEur : costSummary.totalNetEur)?.toLocaleString(
                                   'de-DE'

@@ -42,20 +42,18 @@ try{
    assert(await startButton.isDisabled(),'consent required');
    await mission.getByRole('checkbox',{name:/Ich nehme freiwillig teil/}).check();
    await startButton.click();
-   const open=async(name)=>{
+   const open=async(name,label,target)=>{
     await mission.getByText(/Zeitmessung ist noch nicht aktiv/).waitFor();
     await mission.getByRole('button',{name:'Aufgabe starten',exact:true}).click();
     await mission.getByText('Zeitmessung aktiv',{exact:true}).waitFor();
     assert(await mission.getByRole('button',{name:'Antwort abgeben',exact:true}).isDisabled(),'empty answer blocked');
     if(participant){
      await mission.getByText('Wo finde ich die Informationen?',{exact:true}).click();
-     const labels={'Product Twin':'Zur Mengenberechnung','Szenarienvergleich':'Zum Nettokostenvergleich','Circular Decision Compass':'Zur technischen Prüfung'};
-     const targets={'Product Twin':'mission-quantity','Szenarienvergleich':'mission-cost-comparison','Circular Decision Compass':'mission-technical'};
-     const jump=mission.getByRole('button',{name:labels[name],exact:true});
+     const jump=mission.getByRole('button',{name:label,exact:true});
      await jump.click();
      await mission.getByText('Du bist bereits im richtigen Modul.',{exact:true}).waitFor();
      await mission.getByText('Gesuchter Bereich geöffnet.',{exact:true}).waitFor();
-     assert.equal(await page.evaluate(()=>document.activeElement?.id),targets[name]);
+     assert.equal(await page.evaluate(()=>document.activeElement?.id),target);
      await page.getByRole('button',{name:/Zur Antwort zurück/}).click();
      await jump.click();
      await mission.getByText('Gesuchter Bereich geöffnet.',{exact:true}).waitFor();
@@ -68,16 +66,25 @@ try{
     }
    };
    const submit=()=>mission.getByRole('button',{name:'Antwort abgeben',exact:true}).click();
-   await open('Product Twin');
+   await open('Product Twin','Zur Mengenberechnung','mission-quantity');
    await page.getByRole('heading',{name:/Product Twin \/ Resource DNA/}).waitFor();
    await mission.getByLabel('Nettofläche in m²',{exact:true}).fill('24');
    await submit();
-   await open('Szenarienvergleich');
-   await page.getByRole('heading',{name:/Interaktiver Szenarienvergleich/}).waitFor();
+   await open('Circular Decision Compass','Zum Decision Compass – Wirtschaftlichkeit','mission-strategy-selector');
+   await page.getByRole('heading',{name:/Circular Decision Compass/}).waitFor();
+   if(!participant)await page.locator('#mission-layer-ECONOMIC').click();
+   for(const [strategy,expected] of [['R2_REPAIR_REUSE',caseId==='X'?'47.000':'48.000'],['R3_REFURBISH',caseId==='X'?'56.500':'57.500']]){
+    const card=page.locator('#mission-strategy-'+strategy);
+    assert((await card.innerText()).includes(expected+' € netto'),'wrong strategy card value');
+    await card.click();
+    assert((await page.locator('#mission-total-net-cost').innerText()).includes(expected+' €'),'wrong economic detail value');
+   }
    await mission.getByLabel('R2 netto in EUR',{exact:true}).fill(caseId==='X'?'47000':'48000');
    await mission.getByLabel('R3 netto in EUR',{exact:true}).fill(caseId==='X'?'56500':'57500');
    await submit();
-   await open('Circular Decision Compass');
+   await open('Circular Decision Compass','Zur technischen Prüfung','mission-technical');
+   if(!participant)await page.locator('#mission-layer-TECHNICAL').click();
+   await page.locator('#mission-technical').waitFor();
    await mission.getByRole('radio',{name:'Nein',exact:true}).check();
    await submit();
    await mission.locator('input[name="rating"]').nth(3).check();
@@ -94,7 +101,7 @@ try{
    assert.equal(result.caseId,caseId);
    assert.equal(result.rating,4);
    assert.equal(result.usability,5);
-   for(const [i,name] of ['product_twin','scenario_comparison','decision_compass'].entries()){
+   for(const [i,name] of ['product_twin','decision_compass','decision_compass'].entries()){
     assert(result.entries[i].modules.includes(name),'Missing tracking: '+name);
     assert.equal(result.entries[i].correct,true);
     assert(result.entries[i].elapsedMs>0);

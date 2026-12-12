@@ -10,9 +10,9 @@ const theory=[
  {title:'Become a Decision Guardian',body:'Kreislaufwirtschaft verbindet Ressourcenerhalt mit Verantwortung. Eine belastbare Entscheidung braucht nachvollziehbare Daten, technische Nachweise und einen transparenten Umgang mit Unsicherheit.'},
 ] as const;
 const taskHelp=[
- {module:'Product Twin',nav:'product_twin',target:'mission-quantity',label:'Zur Mengenberechnung',hint:'Suche in der Quantity Engine die Nettofläche aller Fassadenelemente, nicht die Fläche eines einzelnen Elements.'},
- {module:'Szenarienvergleich',nav:'scenario_comparison',target:'mission-cost-comparison',label:'Zum Nettokostenvergleich',hint:'Nutze den Kostenvergleich (Netto €). Vergleiche R2 und R3 einschließlich der erfassten Zusatzkosten, nicht die Gebäudevarianten oder die Kostenspanne.'},
- {module:'Circular Decision Compass',nav:'decision_compass',target:'mission-technical',label:'Zur technischen Prüfung',hint:'Öffne die Ebene 1. Technik. Prüfe den technischen Gesamtstatus und die erforderlichen Nachweise, bevor du über die endgültige Freigabe entscheidest.'},
+ {module:'Product Twin',nav:'product_twin',target:'mission-quantity',layer:null,label:'Zur Mengenberechnung',hint:'Suche in der Quantity Engine die Nettofläche aller Fassadenelemente, nicht die Fläche eines einzelnen Elements.'},
+ {module:'Circular Decision Compass',nav:'decision_compass',target:'mission-strategy-selector',layer:'ECONOMIC',label:'Zum Decision Compass – Wirtschaftlichkeit',hint:'Wähle R2 REPAIR/REUSE und R3 REFURBISH nacheinander. In Ebene 2. Wirtschaftlichkeit findest du jeweils Gesamtkosten (Netto). Die Strategiekarten zeigen ebenfalls die vollständigen Nettokosten. Verwende weder die Zwischensumme noch die Kostenspanne.'},
+ {module:'Circular Decision Compass',nav:'decision_compass',target:'mission-technical',layer:'TECHNICAL',label:'Zur technischen Prüfung',hint:'Öffne die Ebene 1. Technik. Prüfe den technischen Gesamtstatus und die erforderlichen Nachweise, bevor du über die endgültige Freigabe entscheidest.'},
 ] as const;
 const tasks=[
  {id:'M01',title:'Resource Detective',question:'Ermittle die gesamte Nettofläche der sechs Fassadenelemente im Testprojekt (m²).',fields:['Nettofläche in m²']},
@@ -65,7 +65,7 @@ export function CircularMissionFrame({children}:{children:React.ReactNode}){
  useEffect(()=>{
   if(!jump||stage!=='running'||!help||activeNav!==help.nav)return;
   let frame=0;let tries=0;
-  const locate=()=>{const target=document.getElementById(help.target);if(target){target.scrollIntoView({block:'start'});target.focus({preventScroll:true});setJumpStatus('Gesuchter Bereich geöffnet.');setShowReturn(true);setJump(0);return;}if(++tries<60){frame=requestAnimationFrame(locate);}else{setJumpStatus('Bereich nicht verfügbar. Bitte prüfe die Ansicht oder melde dies der Testleitung.');setJump(0);}};
+  const locate=()=>{const layer=help.layer?document.getElementById('mission-layer-'+help.layer):null;if(layer&&layer.getAttribute('aria-pressed')!=='true'){layer.click();frame=requestAnimationFrame(locate);return;}const target=document.getElementById(help.target);if(target&&(!help.layer||layer?.getAttribute('aria-pressed')==='true')){target.scrollIntoView({block:'start'});target.focus({preventScroll:true});setJumpStatus('Gesuchter Bereich geöffnet.');setShowReturn(true);setJump(0);return;}if(++tries<60){frame=requestAnimationFrame(locate);}else{setJumpStatus('Bereich nicht verfügbar. Bitte prüfe die Ansicht oder melde dies der Testleitung.');setJump(0);}};
   frame=requestAnimationFrame(locate);return()=>cancelAnimationFrame(frame);
  },[jump,stage,help,activeNav]);
  const returnToMission=()=>{missionRef.current?.scrollIntoView({block:'start'});missionRef.current?.focus({preventScroll:true});setShowReturn(false);};
