@@ -17,3 +17,15 @@ export async function classifyValidationResult(runId:string,classification:Class
  return result.rowCount===1;
 }
 export async function closeValidationReview(){if(pool){const old=pool;pool=undefined;await old.end();}}
+
+export async function probeReviewRoleBinding():Promise<void>{
+  try{
+    const result=await getPool().query(`SELECT current_user='resourceloop_validation_review' AS correct_role,
+      has_table_privilege(current_user,'resourceloop_validation.mission_results','SELECT') AND NOT has_table_privilege(current_user,'resourceloop_validation.mission_results','DELETE') AND NOT has_column_privilege(current_user,'resourceloop_validation.mission_results','measurement','UPDATE') AND NOT has_table_privilege(current_user,'resourceloop_validation.mission_results','INSERT') AND has_column_privilege(current_user,'resourceloop_validation.mission_results','classification','UPDATE') AS permissions_ok`);
+    const status=result.rows[0];
+    console.info('[ValidationRole] Review '+(status?.correct_role&&status?.permissions_ok?'READY':'MISMATCH'));
+  }catch(error){
+    const code=typeof error==='object'&&error!==null&&'code' in error?String(error.code):'';
+    console.warn('[ValidationRole] Review UNAVAILABLE '+(/^[0-9A-Z]{5}$/.test(code)?code:'UNCLASSIFIED'));
+  }
+}
