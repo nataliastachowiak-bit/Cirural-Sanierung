@@ -27,11 +27,17 @@ describe('Building Intelligence standalone export',()=>{
   expect(pdf.output()).toContain('UNKNOWN');
   expect(pdf.output()).toContain('Kein Gutachten');
   expect(pdf.getNumberOfPages()).toBeGreaterThan(1);
-  const pages=(pdf as unknown as {internal:{pages:string[][]}}).internal.pages.map(p=>p.join(' '));
+  // jsPDF stores pages at indices 1..n; index 0 is an unused slot.
+  const pages=Array.from({length:pdf.getNumberOfPages()},(_,i)=>{
+   const page=(pdf as unknown as {internal:{pages:string[][]}}).internal.pages[i+1];
+   expect(Array.isArray(page)).toBe(true);
+   return page.join(' ');
+  });
   expect(pages[0]).not.toContain('3. Standort- und Umweltrisiken');
-  expect(pages[1]).toContain('3. Standort- und Umweltrisiken');
-  const baugrundPage=pages.findIndex(p=>p.includes('Baugrund'));
-  expect(baugrundPage).toBeGreaterThan(0);
+  const riskStart=pages.findIndex(p=>p.includes('3. Standort- und Umweltrisiken'));
+  expect(riskStart).toBeGreaterThan(0);
+  const baugrundPage=pages.findIndex((p,i)=>i>=riskStart&&p.includes('Baugrund'));
+  expect(baugrundPage).toBeGreaterThanOrEqual(riskStart);
   expect(pages[baugrundPage]).toContain('Geotechnische Untersuchung');
   expect(pages[baugrundPage+1]??'').not.toContain('Baugrund');
  });
