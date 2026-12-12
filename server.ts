@@ -1,6 +1,7 @@
 import {buildValidationWorkbook,validationBackup} from './src/lib/validationExport';
 import {reviewConfigured,listValidationResults,classifyValidationResult} from './src/lib/validationReview';
 import {missionPostgresConfigured,saveMissionToPostgres} from './src/lib/missionPostgres';
+import {mountGeoPhoto} from './src/lib/geoPhotoServer';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
 import {createPilotSeed} from './src/data/pilotSeed';
 import {randomUUID} from 'node:crypto';
@@ -204,6 +205,7 @@ async function startServer() {
   app.use(express.json({ limit: '16mb' }));
   if(PILOT){
     mountLocationSurprise(app);
+    mountGeoPhoto(app);
     const seed=createPilotSeed('X');
     if(!validateWorkspace(seed))throw Error('Invalid pilot seed');
     saveAtomic(WORKSPACE_FILE,JSON.stringify({...seed,pilotResetId:randomUUID()},null,2));
