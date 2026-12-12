@@ -86,7 +86,7 @@ export function CircularMissionFrame({children}:{children:React.ReactNode}){
     const info=await session.json();if(typeof info.token!=='string')throw Error('session');
     participantToken.current=info.token;
    }
-   const response=await fetch(participant?'/api/participant/mission-results':'/api/pilot/mission-results',{method:'POST',headers:{'Content-Type':'application/json',...(participant?{'X-Participant-Session':participantToken.current}:{})},body:JSON.stringify(data)});const result=await response.json();if(!response.ok||result.ok!==true)throw Error('submission');setReceipt(result.storage==='GOOGLE_SHEETS'?'Messprotokoll dauerhaft gespeichert.':'Messprotokoll nur vorübergehend gespeichert. Bitte kopieren und der Testleitung geben.');}
+   const response=await fetch(participant?'/api/participant/mission-results':'/api/pilot/mission-results',{method:'POST',headers:{'Content-Type':'application/json',...(participant?{'X-Participant-Session':participantToken.current}:{})},body:JSON.stringify(data)});const result=await response.json();if(!response.ok||result.ok!==true)throw Error('submission');setReceipt(result.storage==='POSTGRESQL'?'Messprotokoll dauerhaft gespeichert.':'Messprotokoll nur vorübergehend gespeichert. Bitte kopieren und der Testleitung geben.');}
   catch{setReceipt('Übermittlung nicht bestätigt. Bitte das Ergebnis kopieren und der Testleitung geben.');}
   finally{setSending(false);setStage('done');}
  };

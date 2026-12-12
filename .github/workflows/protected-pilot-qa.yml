@@ -6,6 +6,7 @@ on:
       - fix/gis-pilot-integration-2026-12-11
       - fix/participant-gis-discovery-2026-12-11
       - fix/gis-address-correction-2026-12-12
+      - integration/neon-pilot-2026-12-12
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,4 +1,6 @@
-import {missionSheetsConfigured,saveMissionToSheets} from './src/lib/missionSheets';
+import {buildValidationWorkbook,validationBackup} from './src/lib/validationExport';
+import {reviewConfigured,listValidationResults,classifyValidationResult} from './src/lib/validationReview';
+import {missionPostgresConfigured,saveMissionToPostgres} from './src/lib/missionPostgres';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
 import {createPilotSeed} from './src/data/pilotSeed';
 import {randomUUID} from 'node:crypto';
@@ -239,8 +241,17 @@ async function startServer() {
         const participant=res.locals.participantSession as {expires:number;runId?:string}|undefined;
         if(participant && participant.runId && participant.runId!==d.runId)return res.status(409).json({error:'Participant session already used'});
         if(participant && d.entries.some(e=>e.modules.some(m=>!['dashboard','product_twin','scenario_comparison','decision_compass'].includes(m))))return res.status(400).json({error:'Invalid participant module'});
-        const file=path.join(missionDir,(participant?'participant-'+res.locals.participantId+'-':'')+d.runId+'.json');
         if(participant)participant.runId=d.runId;
+        if(missionPostgresConfigured()){
+          try{
+            const saved=await saveMissionToPostgres(d,new Date().toISOString(),participant?'participant':'protected');
+            if(saved==='conflict')return res.status(409).json({error:'Measurement ID already used'});
+            return res.status(saved==='inserted'?201:200).json({ok:true,storage:'POSTGRESQL'});
+          }catch{return res.status(503).json({error:'Permanent storage not confirmed',storage:'UNCONFIRMED'});}
+        }
+        // Retired Sheets integration; never silently fall back when durable storage is required.
+        if(process.env.RESOURCELOOP_VALIDATION_REQUIRE_DURABLE==='enabled')return res.status(503).json({error:'Permanent storage not configured',storage:'UNCONFIRMED'});
+        const file=path.join(missionDir,(participant?'participant-'+res.locals.participantId+'-':'')+d.runId+'.json');
         const existed=fs.existsSync(file);
         let receivedAt=new Date().toISOString();
         if(existed){
@@ -251,14 +262,46 @@ async function startServer() {
           if(fs.readdirSync(missionDir).length>=1000)return res.status(507).json({error:'Pilot result capacity reached'});
           fs.writeFileSync(file,JSON.stringify({measurement:d,receivedAt}),{flag:'wx',mode:0o600});
         }
-        if(missionSheetsConfigured()){
-          try{await saveMissionToSheets(d,receivedAt);}
-          catch{return res.status(503).json({error:'Permanent storage not confirmed',storage:'EPHEMERAL'});}
-          return res.status(existed?200:201).json({ok:true,storage:'GOOGLE_SHEETS'});
-        }
-        if(process.env.RESOURCELOOP_VALIDATION_REQUIRE_DURABLE==='enabled')return res.status(503).json({error:'Permanent storage not configured',storage:'EPHEMERAL'});
+
         return res.status(existed?200:201).json({ok:true,storage:'EPHEMERAL'});
       }catch{return res.status(500).json({error:'Measurement not confirmed'});}
+    });
+    // Separate review secret in addition to the protected pilot login.
+    app.use('/api/pilot/validation', (req,res,next)=>{
+      const expected=process.env.RESOURCELOOP_VALIDATION_REVIEW_SHA256??'';
+      const supplied=req.get('X-Validation-Review-Key')??'';
+      if(!/^[a-f0-9]{64}$/.test(expected)||expected===pilotHash||!reviewConfigured())return res.status(503).json({error:'Validation review not configured'});
+      if(supplied.length<24||supplied.length>256||!timingSafeEqual(createHash('sha256').update(supplied).digest(),Buffer.from(expected,'hex')))return res.status(403).json({error:'Review access denied'});
+      next();
+    });
+    app.get('/api/pilot/validation/results',async(_req,res)=>{
+      try{return res.json(await listValidationResults());}catch{return res.status(503).json({error:'Review data unavailable'});}
+    });
+    app.get('/api/pilot/validation/export.xlsx',async(_req,res)=>{
+      try{
+        const data=await listValidationResults();
+        if(data.truncated)return res.status(409).json({error:'Full export exceeds supported capacity'});
+        const now=new Date().toISOString();
+        const workbook=await buildValidationWorkbook(data.rows,now);
+        res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition','attachment; filename="ResourceLoop-Validation-'+now.slice(0,10)+'.xlsx"');
+        return res.send(workbook);
+      }catch{return res.status(503).json({error:'Export not confirmed'});}
+    });
+    app.get('/api/pilot/validation/backup.json',async(_req,res)=>{
+      try{
+        const data=await listValidationResults();
+        if(data.truncated)return res.status(409).json({error:'Full backup exceeds supported capacity'});
+        const now=new Date().toISOString();
+        res.setHeader('Content-Disposition','attachment; filename="ResourceLoop-Validation-Backup-'+now.slice(0,10)+'.json"');
+        return res.json(validationBackup(data.rows,now));
+      }catch{return res.status(503).json({error:'Backup not confirmed'});}
+    });
+    app.post('/api/pilot/validation/classify',async(req,res)=>{
+      const parsed=z.object({runId:z.string().uuid(),classification:z.enum(['unclassified','selftest','participant'])}).strict().safeParse(req.body);
+      if(!parsed.success)return res.status(400).json({error:'Invalid classification'});
+      try{return (await classifyValidationResult(parsed.data.runId,parsed.data.classification))?res.json({ok:true}):res.status(404).json({error:'Measurement not found'});}
+      catch{return res.status(503).json({error:'Classification not confirmed'});}
     });
     app.use('/api/workspace/backups',(_req,res)=>res.json({backups:[]}));
     app.use('/api/workspace/restore',(_req,res)=>res.status(403).json({error:'Restore disabled in pilot'}));
