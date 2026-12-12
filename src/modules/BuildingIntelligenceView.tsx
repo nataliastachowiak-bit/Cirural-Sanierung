@@ -256,7 +256,7 @@ export const BuildingIntelligenceView: React.FC = () => {
     }
 
     const nextLocation = { street, houseNumber, postalCode, city, country, latitude: nextLat, longitude: nextLon, geocodingStatus, geocodingSource, ambiguityMatches, stateRegion: nextRegion };
-    const risks = buildRiskRegister(activeBuilding.id, activeBuilding.climateRisks, activeBuilding.environmentalRisks, sameRiskLocation(activeBuilding.location, nextLocation));
+    const risks = buildRiskRegister(activeBuilding.id, activeBuilding.climateRisks, activeBuilding.environmentalRisks, sameRiskLocation(activeBuilding.location, nextLocation), nextLocation);
     const positiveNumber = (value: unknown): number | null => {
       const n = Number(value);
       return Number.isFinite(n) && n > 0 ? n : null;
@@ -431,7 +431,7 @@ export const BuildingIntelligenceView: React.FC = () => {
                     updateBuilding(activeProject.id, activeBuilding.id, {
                       location: { ...activeBuilding.location, latitude: m.lat, longitude: m.lon, geocodingStatus: 'MANUAL', ambiguityMatches: [] },
                       gisLayersSnapshot: { osmBuildingFound: false, osmTags: {}, nearbyFeatures: [], lastCheckedAt: new Date().toISOString() },
-                      ...buildRiskRegister(activeBuilding.id, [], [], false),
+                      ...buildRiskRegister(activeBuilding.id, [], [], false, activeBuilding.location),
                     }, 'GIS-Treffer manuell bestätigt: ' + m.displayName);
                     setGeoStatusMsg('Standort manuell bestätigt: ' + m.displayName + ' · Karte wird auf den gewählten Treffer zentriert.');
                   }}>
@@ -754,7 +754,7 @@ export const BuildingIntelligenceView: React.FC = () => {
               Klima- und Umweltrisiko-Intelligenz
             </h2>
             <p className="text-xs text-[#6E8276]">
-              Fehlende Geodaten werden strikt als UNKNOWN geführt und niemals als geringes Risiko interpretiert. Kein Ersatz für ein Gebäudeschadensgutachten.
+              Fehlende Geodaten werden strikt als UNKNOWN geführt und niemals als geringes Risiko interpretiert. Quellenlinks öffnen amtliche Daten- und Auskunftsstellen; ein Link bedeutet noch keinen abgerufenen Standortbefund. Kein Ersatz für ein Gebäudeschadensgutachten.
             </p>
           </div>
         </div>
@@ -775,7 +775,7 @@ export const BuildingIntelligenceView: React.FC = () => {
                 <tr key={risk.id}>
                   <td className="py-3 px-3 font-medium text-[#101714]">{risk.label}</td>
                   <td className="py-3 px-3 text-[#6E8276]">
-                    <div>{risk.sourceName}</div>
+                    <div>{risk.sourceUrl ? <a href={risk.sourceUrl} target="_blank" rel="noreferrer" className="underline decoration-[#C6A45A] underline-offset-2 hover:text-[#063D2F]">{risk.sourceName} ↗</a> : risk.sourceName}</div>
                     <div className="font-mono text-[11px]">
                       Stand: {risk.dataDate} · {risk.spatialResolution}
                     </div>
