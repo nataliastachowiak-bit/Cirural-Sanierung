@@ -16,7 +16,7 @@ Das bestehende Foto-Raum-Konzept reicht für den geschützten IHK-Demonstrator a
 | Galerie im Gebäudemodul | PASS Browser | 00:31 MEZ, Commit 559500178f96446c0b31ec199416f348d21e39cd |
 | Reload im selben Tab | PASS Browser | 00:32 MEZ, Nutzerbestätigung und Screenshot |
 | Rollenisolierung | PASS Datenbank-Prüfzugang | GeoPhoto-Rolle ohne USAGE auf Validierungsschema |
-| Abgleich mit produktiver DB | OFFEN | Separater Neon-Prüfzugang meldet 0 Räume/0 Fotos trotz erfolgreichem Browserabruf; Ursache nicht nachgewiesen |
+| Abgleich mit produktiver DB | OFFEN | Neon-Read-only-Abgleich 13.12.: production 0 Räume/0 Fotos; isolierter Branch val05-original-restore 7 Räume/3 Fotos. Ein dokumentierter Browser-Testraum war per ID-Abgleich in beiden Branches nicht auffindbar. Produktives Ziel daher weiterhin nicht eindeutig nachgewiesen; keine Migration, keine Löschung. |
 | Adressisolation, JSON, Löschung/Widerruf, Linkhinweis | OFFEN | Gezielte Retests erforderlich |
 | Geräteübergreifende Gebäudeverknüpfung | POST-MVP | Aktuell sitzungsbezogene Linkverknüpfung |
 
