@@ -1,0 +1,93 @@
+name: Live mission navigation - synthetic read-only QA
+on:
+  push:
+    branches: [qa/live-mission-guidance-2026-12-12]
+    paths: ['.github/workflows/live-mission-guidance.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --include=dev --no-audit --no-fund
+      - run: npx playwright install chromium
+      - name: Live participant X/Y UI, intercept submissions to avoid KPI contamination
+        shell: bash
+        run: |
+          set -o pipefail
+          node --input-type=module <<'JS' | tee live-mission-guidance.log
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          const origin='https://resourceloop-pilot.onrender.com';
+          const browser=await chromium.launch({headless:true});
+          try {
+            for(const caseId of ['X','Y']){
+              const context=await browser.newContext({viewport:caseId==='Y'?{width:390,height:844}:{width:1440,height:1000},isMobile:caseId==='Y',hasTouch:caseId==='Y'});
+              try{
+                const page=await context.newPage();
+                page.setDefaultTimeout(45000);
+                let payload=null;
+                await page.route('**/api/participant/session',route=>route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({token:'synthetic-local-intercept-no-production-write'})}));
+                await page.route('**/api/participant/mission-results',route=>{payload=route.request().postDataJSON();return route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({ok:true,storage:'EPHEMERAL'})});});
+                await page.route('**/api/pilot/mission-results',route=>route.abort());
+                const response=await page.goto(origin+'/participant?case='+caseId,{waitUntil:'domcontentloaded',timeout:120000});
+                assert.equal(response.status(),200);
+                const mission=page.getByRole('region',{name:'IHK Rescue Challenge'});
+                await mission.getByText('Testfall passend geladen.',{exact:true}).waitFor();
+                await mission.getByRole('checkbox',{name:/Ich nehme freiwillig teil/}).check();
+                await mission.getByRole('button',{name:'Mission starten',exact:true}).click();
+                const jump=async(label,target)=>{
+                  await mission.getByRole('button',{name:'Aufgabe starten',exact:true}).click();
+                  await mission.getByText('Zeitmessung aktiv',{exact:true}).waitFor();
+                  await mission.getByText('Wo finde ich die Informationen?',{exact:true}).click();
+                  const button=mission.getByRole('button',{name:label,exact:true});
+                  await button.click();
+                  await mission.getByText('Gesuchter Bereich geöffnet.',{exact:true}).waitFor();
+                  assert.equal(await page.evaluate(()=>document.activeElement?.id),target);
+                };
+                const back=async()=>{await page.getByRole('button',{name:/Zur Antwort zurück/}).click();await mission.getByText('Zeitmessung aktiv',{exact:true}).waitFor();};
+                const submit=()=>mission.getByRole('button',{name:'Antwort abgeben',exact:true}).click();
+                await jump('Zur Mengenberechnung','mission-quantity');
+                assert((await page.locator('#mission-quantity').innerText()).includes('24 m²'));
+                await back();await mission.getByLabel('Nettofläche in m²',{exact:true}).fill('24');await submit();
+                console.log('PASS '+caseId+' M01 quantity, navigation, return');
+                await jump('Zum Decision Compass – Wirtschaftlichkeit','mission-strategy-selector');
+                assert(!(await mission.innerText()).includes('Öffne Szenarienvergleich'));
+                assert.equal(await page.locator('#mission-layer-ECONOMIC').getAttribute('aria-pressed'),'true');
+                for(const [strategy,expected] of [['R2_REPAIR_REUSE',caseId==='X'?'47.000':'48.000'],['R3_REFURBISH',caseId==='X'?'56.500':'57.500']]){
+                  const card=page.locator('#mission-strategy-'+strategy);
+                  assert((await card.innerText()).includes(expected+' € netto'));
+                  await card.click();
+                  assert((await page.locator('#mission-total-net-cost').innerText()).includes(expected+' €'));
+                }
+                await back();
+                await mission.getByLabel('R2 netto in EUR',{exact:true}).fill(caseId==='X'?'47000':'48000');
+                await mission.getByLabel('R3 netto in EUR',{exact:true}).fill(caseId==='X'?'56500':'57500');await submit();
+                console.log('PASS '+caseId+' M02 correct module, economic layer and exact R2/R3 cost display');
+                await jump('Zur technischen Prüfung','mission-technical');
+                assert.equal(await page.locator('#mission-layer-TECHNICAL').getAttribute('aria-pressed'),'true');
+                await back();await mission.getByRole('radio',{name:'Nein',exact:true}).check();await submit();
+                console.log('PASS '+caseId+' M03 technical layer and return');
+                await mission.getByRole('button',{name:'Ergebnis übermitteln',exact:true}).click();
+                await mission.getByText(/Messprotokoll nur vorübergehend gespeichert/).waitFor();
+                assert.equal(payload.caseId,caseId);
+                assert.equal(payload.entries.length,3);
+                for(const e of payload.entries){assert.equal(e.correct,true);assert(e.elapsedMs>0);assert(e.helpUses>=1);}
+                assert.equal(payload.totalTaskMs,payload.entries.reduce((n,e)=>n+e.elapsedMs,0));
+                assert(payload.entries[1].modules.includes('decision_compass'));
+                console.log('PASS '+caseId+' help telemetry and timing in intercepted payload; NO production submission');
+              }finally{await context.close();}
+            }
+          }finally{await browser.close();}
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-mission-guidance-evidence
+          path: live-mission-guidance.log
