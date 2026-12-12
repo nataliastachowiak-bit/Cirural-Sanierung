@@ -1,0 +1,111 @@
+name: VAL-05.7 isolated five-run restore and roles
+on:
+  push:
+    branches: [qa/restore-isolation-2026-12-12]
+    paths: ['.github/workflows/qa-restore-isolation.yml']
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_test_admin_only
+          POSTGRES_DB: validation_restore_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --include=dev --no-audit --no-fund
+      - name: Apply exact project role migration to disposable PostgreSQL
+        env:
+          PGPASSWORD: local_test_admin_only
+        run: |
+          psql -h localhost -U postgres -d validation_restore_qa -v ON_ERROR_STOP=1 -f db/validation-postgres.sql
+          psql -h localhost -U postgres -d validation_restore_qa -v ON_ERROR_STOP=1 -c "ALTER ROLE resourceloop_validation_writer PASSWORD 'local_test_writer_only'; ALTER ROLE resourceloop_validation_review PASSWORD 'local_test_review_only'; CREATE TABLE public.isolation_sentinel (id integer); REVOKE ALL ON public.isolation_sentinel FROM PUBLIC;"
+      - name: Restore, retry, conflict and least-privilege checks (synthetic only)
+        shell: bash
+        run: |
+          cat > .qa-restore-isolation.ts <<'TS'
+          import assert from 'node:assert/strict';
+          import {randomUUID} from 'node:crypto';
+          import {Pool} from 'pg';
+          import {parseValidationBackup,restoreValidationBackup} from './src/lib/validationRestore';
+          import {validationKpis} from './src/lib/validationKpis';
+          const mkPool=(user:string,pw:string)=>new Pool({host:'127.0.0.1',port:5432,database:'validation_restore_qa',user,password:pw,max:1});
+          const admin=mkPool('postgres','local_test_admin_only');
+          const writer=mkPool('resourceloop_validation_writer','local_test_writer_only');
+          const review=mkPool('resourceloop_validation_review','local_test_review_only');
+          const table='resourceloop_validation.mission_results';
+          const at='2000-01-01T00:00:00.000Z';
+          // Entirely synthetic fixture: same structure (5 runs, 15 missions, mixed
+          // optional telemetry and classifications), no original backup rows or IDs.
+          function fixture(i:number){
+            const runId=randomUUID(),caseId=i===4?'Y':'X';
+            const entries=[{id:'M01',elapsedMs:101+i,outcome:'answered',answers:[24],correct:true,modules:['dashboard']},{id:'M02',elapsedMs:202+i,outcome:'answered',answers:caseId==='Y'?[48000,57500]:[47000,56500],correct:true,modules:['decision_compass']},{id:'M03',elapsedMs:303+i,outcome:'answered',answers:['no'],correct:true,modules:['decision_compass']}].map((e,j)=>i<2?{...e,helpUses:j===1?i+1:0}:e);
+            return {runId,receivedAt:at,source:i>2?'participant':'protected',classification:i===0?'selftest':'unclassified',measurement:{runId,version:'RL-CGM-01',caseId,entries,rating:4,usability:4,status:'completed',totalTaskMs:entries.reduce((s,e)=>s+e.elapsedMs,0)}};
+          }
+          function backup(rows:ReturnType<typeof fixture>[]){return {format:'RL-VALIDATION-BACKUP-01',exportedAt:at,recordCount:rows.length,rows}}
+          const denied=async(p:Pool,sql:string,params:unknown[]=[])=>assert.rejects(p.query(sql,params),{code:'42501'});
+          const count=async()=>Number((await admin.query('SELECT count(*) FROM '+table)).rows[0].count);
+          async function main(){
+            const rows=Array.from({length:5},(_,i)=>fixture(i));
+            assert.equal(parseValidationBackup(backup(rows)).recordCount,5);
+            assert.deepEqual(await restoreValidationBackup(admin,backup(rows)),{inserted:5,existing:0});
+            const snapshot=await admin.query('SELECT run_id::text,received_at,source,classification,measurement FROM '+table);
+            assert.equal(snapshot.rowCount,5);
+            for(const r of rows){
+              const stored=snapshot.rows.find(s=>s.run_id===r.runId);
+              assert.ok(stored);assert.equal(stored.received_at.toISOString(),r.receivedAt);assert.equal(stored.source,r.source);assert.equal(stored.classification,r.classification);assert.deepEqual(stored.measurement,r.measurement);
+            }
+            assert.equal(snapshot.rows.reduce((s,r)=>s+r.measurement.entries.length,0),15);
+            console.log('PASS 5/5 restored exactly; 15/15 missions; old/new telemetry');
+            assert.deepEqual(await restoreValidationBackup(admin,backup(rows)),{inserted:0,existing:5});
+            assert.equal(await count(),5);
+            console.log('PASS identical retry, 0 duplicate rows');
+            const changed=structuredClone(rows[0]);changed.classification='unclassified';
+            const fresh=fixture(8);
+            await assert.rejects(restoreValidationBackup(admin,backup([fresh,changed])),/conflicts/);
+            assert.equal(await count(),5);
+            assert.equal((await admin.query('SELECT run_id FROM '+table+' WHERE run_id=$1',[fresh.runId])).rowCount,0);
+            console.log('PASS classification conflict rejected; whole transaction rolled back');
+            for(const [pool,role] of [[writer,'resourceloop_validation_writer'],[review,'resourceloop_validation_review']] as const){
+              assert.equal((await pool.query('SELECT current_user AS role')).rows[0].role,role);
+              const flags=(await pool.query('SELECT rolsuper,rolcreatedb,rolcreaterole,rolbypassrls FROM pg_roles WHERE rolname=current_user')).rows[0];
+              assert.ok(Object.values(flags).every(x=>x===false));
+              assert.equal(Number((await pool.query('SELECT count(*) FROM '+table)).rows[0].count),5);
+              await denied(pool,'SELECT * FROM public.isolation_sentinel');
+              await denied(pool,'DELETE FROM '+table+' WHERE run_id=$1',[rows[0].runId]);
+              await denied(pool,'UPDATE '+table+' SET measurement=measurement WHERE run_id=$1',[rows[0].runId]);
+            }
+            console.log('PASS both real logins restricted; no admin, delete, measurement update or foreign table read');
+            await denied(writer,"UPDATE "+table+" SET classification='participant' WHERE run_id=$1",[rows[0].runId]);
+            const extra=fixture(9);
+            await denied(review,'INSERT INTO '+table+'(run_id,received_at,source,measurement) VALUES($1,$2,$3,$4::jsonb)',[extra.runId,extra.receivedAt,extra.source,JSON.stringify(extra.measurement)]);
+            await denied(review,"UPDATE "+table+" SET source='protected' WHERE run_id=$1",[rows[0].runId]);
+            await denied(review,'UPDATE '+table+' SET received_at=received_at WHERE run_id=$1',[rows[0].runId]);
+            await denied(review,'UPDATE '+table+' SET run_id=run_id WHERE run_id=$1',[rows[0].runId]);
+            assert.equal((await review.query("UPDATE "+table+" SET classification='selftest' WHERE run_id=$1",[rows[1].runId])).rowCount,1);
+            assert.equal((await review.query('SELECT classification FROM '+table+' WHERE run_id=$1',[rows[1].runId])).rows[0].classification,'selftest');
+            console.log('PASS review can change classification only, cannot insert');
+            const inserted=await writer.query('INSERT INTO '+table+'(run_id,received_at,source,measurement) VALUES($1,$2,$3,$4::jsonb) RETURNING classification',[extra.runId,extra.receivedAt,extra.source,JSON.stringify(extra.measurement)]);
+            assert.equal(inserted.rows[0].classification,'unclassified');
+            assert.equal(await count(),6);
+            console.log('PASS writer insert with default unclassified; writer cannot update classification');
+            console.log('PASS isolated PostgreSQL restore and role checks; synthetic only, production untouched');
+          }
+          main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{await Promise.all([admin.end(),writer.end(),review.end()]);});
+          TS
+          npx tsx .qa-restore-isolation.ts
