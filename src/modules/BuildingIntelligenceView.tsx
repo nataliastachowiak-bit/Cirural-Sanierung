@@ -1,4 +1,6 @@
 import {confirmExternalAi} from '../lib/aiPrivacy';
+import {isParticipantMode} from '../lib/participantMode';
+import {ParticipantGisDiscovery} from './ParticipantGisDiscovery';
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from 'lucide-react';
@@ -73,6 +75,7 @@ function deriveAgeClassAndMaterials(year: number | null): {
 
 export const BuildingIntelligenceView: React.FC = () => {
   const { activeProject, activeBuilding, updateBuilding, language, logAudit, state } = useWorkspace();
+  const participant=isParticipantMode();
 
   const [street, setStreet] = useState(activeBuilding?.location.street ?? '');
   const [houseNumber, setHouseNumber] = useState(activeBuilding?.location.houseNumber ?? '');
@@ -198,7 +201,7 @@ export const BuildingIntelligenceView: React.FC = () => {
     let nearbyFeatures: string[] = [];
     let osmBuildingFound = false;
 
-    if (!gisConsent) {
+    if (participant || !gisConsent) {
       geocodingStatus = 'UNAVAILABLE';
       setGeoStatusMsg('Lokale Gebäudeanalyse ohne externe GIS-Abfrage. Standort bleibt UNKNOWN.');
     } else try {
@@ -319,6 +322,7 @@ export const BuildingIntelligenceView: React.FC = () => {
   };
 
   const generateAiBriefing = async () => {
+    if(participant)return;
     setBriefingLoading(true);
     setBriefingError(null);
     try {
@@ -395,6 +399,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         </button>
       </div>
 
+      {participant&&<div className="rounded border border-[#C6A45A] bg-[#F7F5EF] p-4 text-sm"><strong>Freiwillige Building-Intelligence-Entdeckung</strong><p>Ändere das synthetische Baujahr und starte die lokale Gebäudeanalyse. Vergleiche die Prüfhinweise, typischen Materialien und offenen Risiken. Nutze die separate GIS-Adresssuche ausschließlich für öffentliche Gebäude. Die Messmissionen sind beendet; keine echte Gebäude- oder Schadstofffreigabe.</p></div>}
       {geoStatusMsg && (
         <div className="p-3.5 rounded-md bg-white border border-[#101714]/15 text-xs text-[#101714] flex items-center gap-2">
           <MapPin className="w-4 h-4 text-[#063D2F] shrink-0" />
@@ -408,7 +413,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         <section className="lg:col-span-5 bg-white border border-[#101714]/10 rounded-md p-5 space-y-4">
           <h2 className="text-sm font-semibold text-[#101714]">Gebäude- & Standortdaten</h2>
 
-          <div className="grid grid-cols-3 gap-3">
+          {!participant&&<><div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
               <label className="block text-xs text-[#6E8276] mb-1">Straße</label>
               <input
@@ -459,6 +464,7 @@ export const BuildingIntelligenceView: React.FC = () => {
             </div>
           </div>
 
+          </>}
           <div className="grid grid-cols-2 gap-3 items-end">
             <div>
               <label className="block text-xs text-[#6E8276] mb-1">Baujahr</label>
@@ -573,7 +579,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         </section>
 
         {/* Right: Interactive Location Intelligence GIS Map */}
-        <section className="lg:col-span-7 bg-white border border-[#101714]/10 rounded-md p-5 flex flex-col gap-3">
+        {participant?<div className="lg:col-span-7"><ParticipantGisDiscovery/></div>:<section className="lg:col-span-7 bg-white border border-[#101714]/10 rounded-md p-5 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-[#101714] flex items-center gap-2">
@@ -662,7 +668,7 @@ export const BuildingIntelligenceView: React.FC = () => {
               )}
             </div>
           )}
-        </section>
+        </section>}
       </div>
 
       {/* Building Profile: Documented Facts vs Typified Assumptions */}
@@ -784,7 +790,7 @@ export const BuildingIntelligenceView: React.FC = () => {
       </section>
 
       {/* AI Building Briefing */}
-      <section className="bg-white border border-[#101714]/10 rounded-md p-6 space-y-4">
+      {!participant&&<section className="bg-white border border-[#101714]/10 rounded-md p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#101714]/10 pb-3">
           <div>
             <h2 className="text-base font-semibold text-[#101714] flex items-center gap-2">
@@ -873,7 +879,7 @@ export const BuildingIntelligenceView: React.FC = () => {
             Noch kein KI-Building-Briefing für dieses Gebäude erstellt. Klicken Sie auf „Briefing mit Gemini generieren“.
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 };

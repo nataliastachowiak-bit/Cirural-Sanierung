@@ -5,6 +5,7 @@ on:
       - pilot/ihk-protected
       - fix/gis-pilot-integration-2026-12-11
       - fix/participant-gis-discovery-2026-12-11
+      - fix/participant-building-intelligence-2026-12-11
   workflow_dispatch:
 permissions:
   contents: read
