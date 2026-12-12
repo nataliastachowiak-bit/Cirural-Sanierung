@@ -1,10 +1,12 @@
 import {confirmExternalAi} from '../lib/aiPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { AlertTriangle, Compass, Globe, Layers, Loader2, MapPin, Sparkles } from 'lucide-react';
+import { AlertTriangle, Compass, Download, FileSpreadsheet, Globe, Layers, Loader2, MapPin, Sparkles } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import { buildRiskRegister, sameRiskLocation } from '../lib/environmentalRegister';
+import { createBuildingIntelligencePdf, createBuildingIntelligenceWorkbook } from '../lib/buildingIntelligenceExport';
+import * as XLSX from 'xlsx';
 
 function parseConstructionYear(value: string, unknown: boolean): number | null {
   const year = Number(value);
@@ -394,6 +396,14 @@ export const BuildingIntelligenceView: React.FC = () => {
           <span>Gebäudeanalyse starten</span>
         </button>
       </div>
+
+      <section aria-label="Standortbericht exportieren" className="rounded-md border border-[#C6A45A] bg-[#F7F5EF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div><h2 className="text-sm font-semibold text-[#101714]">Gebäude- und Standortbericht</h2><p className="text-xs text-[#6E8276] mt-1">Gespeicherten Analysestand exportieren – vor dem Download geänderte Eingaben durch Gebäudeanalyse übernehmen. Keine Kartenbilder, kein Gutachten.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={analyzing} onClick={()=>createBuildingIntelligencePdf(activeProject,activeBuilding.id,new Date().toISOString()).save('ResourceLoop_Standort_'+activeBuilding.id+'.pdf')} className="inline-flex items-center gap-2 rounded-md bg-[#063D2F] text-white px-3 py-2 text-xs disabled:opacity-50"><Download className="w-4 h-4"/>Standortbericht PDF</button>
+          <button type="button" disabled={analyzing} onClick={()=>XLSX.writeFile(createBuildingIntelligenceWorkbook(activeProject,activeBuilding.id,new Date().toISOString()),'ResourceLoop_Standort_'+activeBuilding.id+'.xlsx')} className="inline-flex items-center gap-2 rounded-md border border-[#063D2F] text-[#063D2F] px-3 py-2 text-xs disabled:opacity-50"><FileSpreadsheet className="w-4 h-4"/>Standortdaten Excel</button>
+        </div>
+      </section>
 
       {geoStatusMsg && (
         <div className="p-3.5 rounded-md bg-white border border-[#101714]/15 text-xs text-[#101714] flex items-center gap-2">
