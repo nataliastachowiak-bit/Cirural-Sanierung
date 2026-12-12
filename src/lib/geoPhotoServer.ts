@@ -25,7 +25,16 @@ function db(){
   let uri:URL;
   try{uri=new URL(connectionString);}catch{throw Object.assign(Error('Invalid GeoPhoto config'),{code:'GEOPHOTO_CONFIG_INVALID'});}
   if(!['postgresql:','postgres:'].includes(uri.protocol)||!uri.hostname||!uri.password)throw Object.assign(Error('Invalid GeoPhoto config'),{code:'GEOPHOTO_CONFIG_INVALID'});
-  if(uri.username!=='resourceloop_geophoto_writer')throw Object.assign(Error('Incorrect GeoPhoto role'),{code:'GEOPHOTO_WRONG_ROLE'});
+  let role:string;
+  try{role=decodeURIComponent(uri.username);}catch{throw Object.assign(Error('Invalid GeoPhoto role encoding'),{code:'GEOPHOTO_CONFIG_INVALID'});}
+  if(role!=='resourceloop_geophoto_writer'){
+    // Report only a fixed category, never an arbitrary username or any credential.
+    const roleKind=role==='neondb_owner'?'OWNER':role==='resourceloop_validation_writer'?'VALIDATION_WRITER':role==='resourceloop_validation_review'?'VALIDATION_REVIEW':'OTHER';
+    const sameValidationWriter=connectionString===process.env.RESOURCELOOP_VALIDATION_DATABASE_URL?.trim();
+    const sameValidationReview=connectionString===process.env.RESOURCELOOP_VALIDATION_REVIEW_DATABASE_URL?.trim();
+    console.warn('[GeoPhoto] config mismatch',{roleKind,sameValidationWriter,sameValidationReview});
+    throw Object.assign(Error('Incorrect GeoPhoto role'),{code:'GEOPHOTO_WRONG_ROLE'});
+  }
   if(!pool){
     pool=new Pool({connectionString,max:2,connectionTimeoutMillis:12000,idleTimeoutMillis:10000,statement_timeout:5000,query_timeout:15000});
     pool.on('error',(error)=>photoStorageFailure('pool',error));
