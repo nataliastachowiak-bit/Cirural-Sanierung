@@ -177,7 +177,7 @@ async function startServer() {
       const origin=req.get('origin');
       // Allow only authenticated top-level document navigation from external links.
       // All API requests, subresources and state-changing requests retain the origin gate.
-      const linkedDocument=req.method==='GET'&&['/','/circular-mission'].includes(req.path)&&req.get('sec-fetch-mode')==='navigate'&&req.get('sec-fetch-dest')==='document'&&origin===undefined;
+      const linkedDocument=req.method==='GET'&&['/','/circular-mission','/validation'].includes(req.path)&&req.get('sec-fetch-mode')==='navigate'&&req.get('sec-fetch-dest')==='document'&&origin===undefined;
       if((origin!==undefined&&origin!==pilotOrigin!.origin)||(req.get('sec-fetch-site')==='cross-site'&&!linkedDocument)||(!['GET','HEAD','OPTIONS'].includes(req.method)&&origin!==pilotOrigin!.origin)){res.status(403).send('Origin not allowed');return;}
       if(/^\/api\/(ai|cost)(\/|$)/i.test(req.path)){res.status(503).json({status:'UNKNOWN',error:'External providers disabled in closed pilot'});return;}
       if(/^\/api\/geo(\/|$)/i.test(req.path)){
