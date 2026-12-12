@@ -2,6 +2,7 @@ import {describe,it,expect} from 'vitest';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import {serializeProfessionalWorkbook} from './professionalWorkbook';
+import {buildRiskRegister} from './environmentalRegister';
 import {createDemoSeed} from '../data/demoSeed';
 import {buildingIntelligenceData,createBuildingIntelligenceWorkbook,createBuildingIntelligencePdf} from './buildingIntelligenceExport';
 const seed=createDemoSeed().projects[0], original=seed.buildings[0], now='2026-12-12T10:00:00Z';
@@ -22,7 +23,10 @@ describe('Building Intelligence standalone export',()=>{
   expect(result.getWorksheet('Standortrisiken')!.autoFilter).toBeDefined();
  });
  it('creates a PDF with demo marking, scope disclaimer and complete risk blocks across clean pages',()=>{
-  const pdf=createBuildingIntelligencePdf(project,b.id,now);
+  const riskBuilding={...b,...buildRiskRegister(b.id,[],[],false,{city:'Bielefeld',stateRegion:'Nordrhein-Westfalen'})};
+  const riskProject={...project,buildings:[riskBuilding]};
+  expect(buildingIntelligenceData(riskProject,b.id,now).risks).toHaveLength(7);
+  const pdf=createBuildingIntelligencePdf(riskProject,b.id,now);
   expect(pdf.output()).toContain('DEMO / TESTDATEN');
   expect(pdf.output()).toContain('UNKNOWN');
   expect(pdf.output()).toContain('Kein Gutachten');
@@ -36,9 +40,15 @@ describe('Building Intelligence standalone export',()=>{
   expect(pages[0]).not.toContain('3. Standort- und Umweltrisiken');
   const riskStart=pages.findIndex(p=>p.includes('3. Standort- und Umweltrisiken'));
   expect(riskStart).toBeGreaterThan(0);
-  const baugrundPage=pages.findIndex((p,i)=>i>=riskStart&&p.includes('Baugrund'));
-  expect(baugrundPage).toBeGreaterThanOrEqual(riskStart);
-  expect(pages[baugrundPage]).toContain('Geotechnische Untersuchung');
-  expect(pages[baugrundPage+1]??'').not.toContain('Baugrund');
+  // Match PDF text operators for the risk heading, not mentions in other fields.
+  for(const label of ['Flusshochwasser','Starkregen','Wetter und Klima','Geologie','Baugrund','Altlasten']){
+   const containing=pages.map((p,i)=>({p,i})).filter(({p,i})=>i>=riskStart&&p.includes('('+label+') Tj'));
+   expect(containing,label).toHaveLength(1);
+   const p=containing[0].p;
+   const start=p.indexOf('('+label+') Tj');
+   const block=p.slice(start);
+   for(const field of ['Gefahrenklasse:', 'Verf', 'Quelle:', 'Quellen-URL:', 'Datenstand:', 'Sanierungsrelevanz:', 'Fachpr'])expect(block,label+' / '+field).toContain(field);
+   if(label==='Baugrund')expect(block.toLowerCase()).toContain('geotechnische untersuchung');
+  }
  });
 });
