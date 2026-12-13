@@ -1,6 +1,6 @@
 # VAL-05.7 – Productive persistence acceptance, 13 December 2026
 
-Status: IN REVIEW (P0 reconciliation). No external validation release.
+Status: DONE TECHNICALLY (production persistence and protected review). Empirical validation evidence and formal release separate.
 
 ## Verified evidence
 
@@ -23,3 +23,7 @@ Miro: https://miro.com/app/board/uXjVENfy-Hg=/?moveToWidget=3458764693210432201
 Read-only cross-branch reconciliation found the exact synthetic UUID in `val05-original-restore` (`br-rapid-truth-bg6p2410`, endpoint `ep-old-mud-bg1uj6t9`), not in `production` (`br-polished-wind-bg8cxodq`, endpoint `ep-dark-hat-bgcyi0ac`). Restore branch: 6 rows, 5 selftests and 1 unclassified synthetic row (case X, RL-CGM-01, 3 tasks, 6000 ms); production: 5 selftests, no new row. The original five rows match the previous fingerprint in both branches. The live write went to the restore branch; the actual reviewer target is not yet independently proven. Role identity alone cannot distinguish cloned branches. The targeted classification update on the restore branch was rejected by the read-only connector (SQLSTATE 25006); no database mutation was confirmed. Keep the synthetic record out of empirical evaluation.
 
 Correction: copy production-specific writer and reviewer connection strings directly from Neon Console to their respective Render environment fields. Do not reset passwords, change other settings or run another live insert before the target is verified. Render's connector exposes names only and the Neon connector is read-only, so the protected values require a manual console update. Next gate: verify runtime target identity, new insert/read in production and protected UI; then participant preflight. Existing production data remains unchanged.
+
+## Final acceptance – 13 December 2026, 02:29 CET
+
+Production connection corrected and deployment de49ea3 live. Live insert rerun 49045167156, job 150872188119: 5/5 PASS; exact synthetic UUID found in production. Protected dashboard screenshot confirms six selftests; XLSX and JSON snapshots at 02:29 CET contain six classified selftests and 18 correct missions, zero unclassified and zero confirmed external measurements. Direct production reviewer SQL agrees; original five records unchanged by checksum. VAL-05.7 technical DONE. Independent empirical outcomes are separate: project lead reports completion, but participant evidence is not contained in these exports. No external KPI claim or formal external release inferred.
