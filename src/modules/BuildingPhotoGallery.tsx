@@ -66,8 +66,8 @@ function PhotoImage({ photo }: { photo: Photo }) {
   return url ? <img src={url} alt={photo.caption} className="w-full max-h-[450px] rounded-lg object-contain bg-[#F7F5EF]" /> : null;
 }
 
-export function BuildingPhotoGallery({ scope, addressLabel, editable, onSummary }: {
-  scope: string; addressLabel: string; editable: boolean; onSummary?: (summary: PhotoSummary) => void;
+export function BuildingPhotoGallery({ scope, addressLabel, editable, canDelete = editable, onSummary }: {
+  scope: string; addressLabel: string; editable: boolean; canDelete?: boolean; onSummary?: (summary: PhotoSummary) => void;
 }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [selected, setSelected] = useState('');
@@ -104,7 +104,7 @@ export function BuildingPhotoGallery({ scope, addressLabel, editable, onSummary 
     finally { setBusy(false); }
   }
   async function remove(id: string) {
-    if (!editable || busy || !ready || !window.confirm('Dieses lokale Foto löschen?')) return;
+    if (!canDelete || busy || !ready || !photos.some(p => p.id === id) || !window.confirm('Dieses lokale Foto löschen?')) return;
     setBusy(true); setStatus('');
     try {
       const next = photos.filter(p => p.id !== id);
@@ -125,8 +125,8 @@ export function BuildingPhotoGallery({ scope, addressLabel, editable, onSummary 
     <div className="flex items-center gap-2"><Camera className="h-5 w-5 text-[#C6A45A]"/><h2 className="font-semibold text-[#063D2F]">GeoPhoto Intelligence · Gebäudefotos</h2></div>
     <p className="text-sm break-words">{addressLabel}</p>
     <p className="text-xs text-[#6E8276]">Lokal auf diesem Gerät gespeichert – keine Cloud, keine Links, kein zusätzlicher Login. Automatische Zuordnung zum ausgewählten Projekt und Gebäude. Nur Testfotos verwenden. Browserdaten können gelöscht werden; kein GPS-Nachweis und keine geräteübergreifende Synchronisierung.</p>
-    {!editable && <p className="text-xs">Bitte vollständige Adresse zuerst übernehmen. Fotos werden dem ausgewählten Gebäude zugeordnet.</p>}
-    {current && <div className="space-y-2"><PhotoImage photo={current}/><div className="flex justify-between gap-2"><span className="text-sm break-all">{current.caption}</span><button type="button" className="text-xs underline" onClick={()=>download(current)}>JPG exportieren</button><button type="button" disabled={!editable||busy} onClick={() => void remove(current.id)} aria-label="Foto löschen" className="text-[#063D2F] disabled:opacity-50"><Trash2 className="h-4 w-4"/></button></div></div>}
+    {!editable && <p className="text-xs">Zum Hinzufügen neuer Fotos bitte die vollständige Adresse übernehmen. Bereits gespeicherte Fotos können weiterhin exportiert und, sofern erlaubt, gelöscht werden.</p>}
+    {current && <div className="space-y-2"><PhotoImage photo={current}/><div className="flex justify-between gap-2"><span className="text-sm break-all">{current.caption}</span><button type="button" className="text-xs underline" onClick={()=>download(current)}>JPG exportieren</button><button type="button" disabled={!canDelete||busy||!ready} onClick={() => void remove(current.id)} aria-label="Foto löschen" className="text-[#063D2F] disabled:opacity-50"><Trash2 className="h-4 w-4"/></button></div></div>}
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{photos.map(p => <button key={p.id} type="button" onClick={() => setSelected(p.id)} className={'rounded border p-1 text-xs break-all '+(p.id===selected?'border-[#C6A45A]':'border-[#101714]/15')}><PhotoImage photo={p}/>{p.caption}</button>)}</div>
     <fieldset disabled={!editable || !ready || busy || photos.length >= MAX_PHOTOS} className="space-y-2 disabled:opacity-60">
       <legend className="text-sm font-semibold">Foto hinzufügen ({photos.length}/{MAX_PHOTOS})</legend>
