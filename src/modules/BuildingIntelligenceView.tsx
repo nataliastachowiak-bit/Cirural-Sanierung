@@ -1,4 +1,5 @@
 import { BuildingPhotoGallery } from './BuildingPhotoGallery';
+import { localPhotoScope } from '../lib/localPhotoScope';
 import {confirmExternalAi} from '../lib/aiPrivacy';
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
@@ -681,7 +682,7 @@ export const BuildingIntelligenceView: React.FC = () => {
         </section>
       </div>
 
-      <BuildingPhotoGallery key={JSON.stringify([activeProject.id,activeBuilding.id])} scope={JSON.stringify([activeProject.id,activeBuilding.id])} addressLabel={[activeBuilding.location.street,activeBuilding.location.houseNumber,activeBuilding.location.postalCode,activeBuilding.location.city].filter(Boolean).join(' ')} editable={[activeBuilding.location.street,activeBuilding.location.houseNumber,activeBuilding.location.postalCode,activeBuilding.location.city].every(v=>Boolean(v?.trim()))}/>
+      <BuildingPhotoGallery key={localPhotoScope(activeProject,activeBuilding)} scope={localPhotoScope(activeProject,activeBuilding)} addressLabel={[activeBuilding.location.street,activeBuilding.location.houseNumber,activeBuilding.location.postalCode,activeBuilding.location.city].filter(Boolean).join(' ')} editable={[activeBuilding.location.street,activeBuilding.location.houseNumber,activeBuilding.location.postalCode,activeBuilding.location.city].every(v=>Boolean(v?.trim()))}/>
       {/* Building Profile: Documented Facts vs Typified Assumptions */}
       <section className="bg-white border border-[#101714]/10 rounded-md p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#101714]/10 pb-3">
