@@ -17,3 +17,9 @@ Direct read-only queries through owner, writer and reviewer against the known Ne
 Next: verify actual writer/reviewer database identity, branch and endpoint against intended target without exposing secrets; find exact UUID; classify it as selftest only after verifying its synthetic origin; verify protected UI/read/export under the corrected roles. Preserve old records. No empirical KPI claim, DG-02 and external validation remain open.
 
 Miro: https://miro.com/app/board/uXjVENfy-Hg=/?moveToWidget=3458764693210432201
+
+## Root cause localized – database branch mismatch
+
+Read-only cross-branch reconciliation found the exact synthetic UUID in `val05-original-restore` (`br-rapid-truth-bg6p2410`, endpoint `ep-old-mud-bg1uj6t9`), not in `production` (`br-polished-wind-bg8cxodq`, endpoint `ep-dark-hat-bgcyi0ac`). Restore branch: 6 rows, 5 selftests and 1 unclassified synthetic row (case X, RL-CGM-01, 3 tasks, 6000 ms); production: 5 selftests, no new row. The original five rows match the previous fingerprint in both branches. The live write went to the restore branch; the actual reviewer target is not yet independently proven. Role identity alone cannot distinguish cloned branches. The targeted classification update on the restore branch was rejected by the read-only connector (SQLSTATE 25006); no database mutation was confirmed. Keep the synthetic record out of empirical evaluation.
+
+Correction: copy production-specific writer and reviewer connection strings directly from Neon Console to their respective Render environment fields. Do not reset passwords, change other settings or run another live insert before the target is verified. Render's connector exposes names only and the Neon connector is read-only, so the protected values require a manual console update. Next gate: verify runtime target identity, new insert/read in production and protected UI; then participant preflight. Existing production data remains unchanged.
