@@ -1,0 +1,31 @@
+name: VAL-05 one-time live insert smoke
+on:
+  push:
+    branches: [test/val05-live-insert-2026-12-13]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Synthetic insert and idempotent retry
+        run: |
+          node --input-type=module <<'JS'
+          const origin='https://resourceloop-pilot.onrender.com';
+          const path='/api/participant/mission-results';
+          const runId='0f5a7b13-1213-4c26-8057-000000000003';
+          const call=(path,method='GET',body,token)=>fetch(origin+path,{method,redirect:'manual',signal:AbortSignal.timeout(90000),headers:{Origin:origin,...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{'X-Participant-Session':token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+          function check(ok,label){if(!ok)throw Error(label);console.log('PASS '+label)}
+          const session=await call('/api/participant/session','POST',{});
+          check(session.status===201,'synthetic session');
+          const {token}=await session.json();
+          const d={version:'RL-CGM-01',runId,caseId:'X',entries:[{id:'M01',elapsedMs:1000,outcome:'answered',answers:[24],correct:true,modules:['product_twin']},{id:'M02',elapsedMs:2000,outcome:'answered',answers:[47000,56500],correct:true,modules:['scenario_comparison']},{id:'M03',elapsedMs:3000,outcome:'answered',answers:['no'],correct:true,modules:['decision_compass']}],rating:4,usability:5,status:'completed',totalTaskMs:6000};
+          const first=await call(path,'POST',d,token);
+          check(first.status===201,'new record inserted');
+          check((await first.json()).storage==='POSTGRESQL','durable storage receipt');
+          const retry=await call(path,'POST',d,token);
+          check(retry.status===200&&(await retry.json()).storage==='POSTGRESQL','idempotent retry');
+          const conflict=await call(path,'POST',{...d,rating:3},token);
+          check(conflict.status===409,'conflicting retry denied');
+          JS
