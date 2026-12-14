@@ -29,3 +29,12 @@ export async function probeReviewRoleBinding():Promise<void>{
     console.warn('[ValidationRole] Review UNAVAILABLE '+(/^[0-9A-Z]{5}$/.test(code)?code:'UNCLASSIFIED'));
   }
 }
+
+export async function listGisResults(){
+ const result=await getPool().query<import('./gisValidation').GisReviewRow>('SELECT run_id AS "runId",received_at AS "receivedAt",classification,measurement FROM resourceloop_validation.gis_results ORDER BY received_at DESC,run_id LIMIT 1001');
+ return {rows:result.rows.slice(0,1000),truncated:result.rows.length>1000};
+}
+export async function classifyGisResult(runId:string,classification:Classification){
+ const result=await getPool().query('UPDATE resourceloop_validation.gis_results SET classification=$2 WHERE run_id=$1 RETURNING run_id',[runId,classification]);
+ return result.rowCount===1;
+}
