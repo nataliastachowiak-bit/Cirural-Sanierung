@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertCircle, Calculator, Plus, Trash2 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { calculateComponentQuantities } from '../engine/calculations';
+import { emptyGeometry, geometryFields, parseGeometryField, validateGeometryDraft, geometryConflict, type GeometryField } from '../engine/geometryInput';
 import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import type { Component, LengthUnit, MaterialLayer } from '../types/resourceloop';
 
@@ -22,6 +23,9 @@ export const ProductTwinView: React.FC = () => {
   const [newLayerUnit, setNewLayerUnit] = useState<LengthUnit>('mm');
   const [showNewCompForm, setShowNewCompForm] = useState(false);
   const [newCompName, setNewCompName] = useState('');
+  const [newGeometry, setNewGeometry] = useState(emptyGeometry);
+  const [createError, setCreateError] = useState('');
+  const [dimError, setDimError] = useState<{ componentId: string; message: string } | null>(null);
 
   const quantities = useMemo(
     () => (activeComponent ? calculateComponentQuantities(activeComponent) : null),
@@ -36,8 +40,20 @@ export const ProductTwinView: React.FC = () => {
     );
   }
 
-  const handleDimChange = (field: keyof Component['dimensions'], val: number) => {
+  const handleDimChange = (field: GeometryField, raw: string) => {
     if (!activeComponent) return;
+    const val = parseGeometryField(field, raw);
+    if (val === null) {
+      setDimError({ componentId: activeComponent.id, message: 'Ungültige oder leere Eingabe: der bisher gespeicherte Wert bleibt erhalten. Nur die Öffnungsfläche darf 0 sein; Anzahl muss ganzzahlig sein.' });
+      return;
+    }
+    const next = { ...activeComponent.dimensions, [field]: val };
+    const conflict = geometryConflict(next, next.manualOverrideGrossAreaM2);
+    if (conflict) {
+      setDimError({ componentId: activeComponent.id, message: conflict + ' Der bisher gespeicherte Wert bleibt erhalten.' });
+      return;
+    }
+    setDimError(null);
     updateComponent(
       activeProject.id,
       activeComponent.id,
@@ -88,7 +104,10 @@ export const ProductTwinView: React.FC = () => {
 
   const handleCreateManualComp = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCompName.trim()) return;
+    if (!newCompName.trim()) { setCreateError('Bitte eine Bauteilbezeichnung eingeben.'); return; }
+    const validated = validateGeometryDraft(newGeometry);
+    if (!validated.valid) { setCreateError(validated.error); return; }
+    setCreateError('');
     addComponent(activeProject.id, {
       id: `comp-${Date.now()}`,
       projectId: activeProject.id,
@@ -100,12 +119,9 @@ export const ProductTwinView: React.FC = () => {
       name: newCompName.trim(),
       manufacturer: 'Unbekannt',
       productDesignation: 'Manuelle Erfassung',
-      installationYear: activeBuilding.profile.constructionYear,
+      installationYear: null,
       dimensions: {
-        lengthM: 4,
-        heightM: 3,
-        openingAreaM2: 2,
-        quantityCount: 1,
+        ...validated.values,
         unitLabel: 'Element',
       },
       layers: [],
@@ -124,6 +140,7 @@ export const ProductTwinView: React.FC = () => {
       updatedAt: new Date().toISOString(),
     });
     setNewCompName('');
+    setNewGeometry(emptyGeometry());
     setShowNewCompForm(false);
   };
 
@@ -157,18 +174,28 @@ export const ProductTwinView: React.FC = () => {
       </div>
 
       {showNewCompForm && (
-        <form onSubmit={handleCreateManualComp} className="bg-white border border-[#101714]/15 rounded-md p-4 flex flex-wrap gap-3 items-center">
-          <input
-            type="text"
-            required
-            value={newCompName}
-            onChange={(e) => setNewCompName(e.target.value)}
-            placeholder="Bauteilbezeichnung (z. B. Aluminium-Fassadenelement Nord)"
-            className="flex-1 min-w-0 basis-48 px-3 py-2 text-xs border border-[#101714]/20 rounded-md"
-          />
-          <button type="submit" className="px-4 py-2 rounded-md bg-[#063D2F] text-white text-xs font-medium">
-            Erstellen
-          </button>
+        <form onSubmit={handleCreateManualComp} className="bg-white border border-[#101714]/15 rounded-md p-4 space-y-3" aria-label="Neues Bauteil">
+          <h2 className="text-sm font-semibold">Bauteil mit dokumentierten Abmessungen anlegen</h2>
+          <p className="text-xs text-[#6E8276]">Keine Beispielwerte. Maße je Bauteil eingeben; Öffnungsfläche 0 nur, wenn tatsächlich keine Öffnung vorliegt. Unbekannte Maße noch nicht speichern.</p>
+          <label className="block text-xs">Bauteilbezeichnung
+            <input type="text" required value={newCompName} onChange={(e) => setNewCompName(e.target.value)}
+              placeholder="Bauteilbezeichnung (z. B. Aluminium-Fassadenelement Nord)"
+              className="block w-full px-3 py-2 mt-1 border border-[#101714]/20 rounded-md" />
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {geometryFields.map(({key, label, step}) => (
+              <label key={key} className="block text-xs">{label}
+                <input type="number" required min="0" step={step} value={newGeometry[key]} placeholder="Unbekannt"
+                  onChange={(e) => { setNewGeometry(prev => ({ ...prev, [key]: e.target.value })); setCreateError(''); }}
+                  className="block w-full min-w-0 px-3 py-2 mt-1 border border-[#101714]/20 rounded-md" />
+              </label>
+            ))}
+          </div>
+          {createError && <p role="alert" className="text-sm text-[#B91C1C]">{createError}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="px-4 py-2 rounded-md bg-[#063D2F] text-white text-xs font-medium">Erstellen</button>
+            <button type="button" className="px-4 py-2 rounded-md border text-xs" onClick={() => { setNewCompName(''); setNewGeometry(emptyGeometry()); setCreateError(''); setShowNewCompForm(false); }}>Abbrechen</button>
+          </div>
         </form>
       )}
 
@@ -357,7 +384,7 @@ export const ProductTwinView: React.FC = () => {
                       type="number"
                       step="0.1"
                       value={activeComponent.dimensions.lengthM}
-                      onChange={(e) => handleDimChange('lengthM', Number(e.target.value))}
+                      onChange={(e) => handleDimChange('lengthM', e.target.value)}
                       className="w-full px-3 py-2 border border-[#101714]/20 rounded-md font-mono tabular-nums"
                     />
                   </div>
@@ -367,7 +394,7 @@ export const ProductTwinView: React.FC = () => {
                       type="number"
                       step="0.1"
                       value={activeComponent.dimensions.heightM}
-                      onChange={(e) => handleDimChange('heightM', Number(e.target.value))}
+                      onChange={(e) => handleDimChange('heightM', e.target.value)}
                       className="w-full px-3 py-2 border border-[#101714]/20 rounded-md font-mono tabular-nums"
                     />
                   </div>
@@ -377,7 +404,7 @@ export const ProductTwinView: React.FC = () => {
                       type="number"
                       step="0.1"
                       value={activeComponent.dimensions.openingAreaM2}
-                      onChange={(e) => handleDimChange('openingAreaM2', Number(e.target.value))}
+                      onChange={(e) => handleDimChange('openingAreaM2', e.target.value)}
                       className="w-full px-3 py-2 border border-[#101714]/20 rounded-md font-mono tabular-nums"
                     />
                   </div>
@@ -387,12 +414,13 @@ export const ProductTwinView: React.FC = () => {
                       type="number"
                       step="1"
                       value={activeComponent.dimensions.quantityCount}
-                      onChange={(e) => handleDimChange('quantityCount', Number(e.target.value))}
+                      onChange={(e) => handleDimChange('quantityCount', e.target.value)}
                       className="w-full px-3 py-2 border border-[#101714]/20 rounded-md font-mono tabular-nums"
                     />
                   </div>
                 </div>
 
+                {dimError?.componentId === activeComponent.id && <p role="alert" className="text-xs text-[#B91C1C]">{dimError.message}</p>}
                 {/* Validation Errors */}
                 {quantities && !quantities.valid && (
                   <div className="p-3 rounded border border-[#B91C1C]/35 bg-[#FEF2F2] text-xs text-[#B91C1C] space-y-1">
