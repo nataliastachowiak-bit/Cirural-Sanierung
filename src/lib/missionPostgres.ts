@@ -42,3 +42,12 @@ export async function probeWriterRoleBinding():Promise<void>{
     console.warn('[ValidationRole] Writer UNAVAILABLE '+(/^[0-9A-Z]{5}$/.test(code)?code:'UNCLASSIFIED'));
   }
 }
+
+// GIS bonus measurements use an independent table and never enter core-mission KPIs.
+export async function saveGisToPostgres(d:import('./gisValidation').GisMeasurement,receivedAt:string):Promise<'inserted'|'existing'|'conflict'>{
+ const db=getPool();
+ const inserted=await db.query('INSERT INTO resourceloop_validation.gis_results (run_id,received_at,measurement) VALUES ($1,$2,$3::jsonb) ON CONFLICT (run_id) DO NOTHING RETURNING run_id',[d.runId,receivedAt,JSON.stringify(d)]);
+ if(inserted.rowCount===1)return 'inserted';
+ const existing=await db.query<{same:boolean}>('SELECT measurement=$2::jsonb AS same FROM resourceloop_validation.gis_results WHERE run_id=$1',[d.runId,JSON.stringify(d)]);
+ return existing.rows[0]?.same===true?'existing':'conflict';
+}
