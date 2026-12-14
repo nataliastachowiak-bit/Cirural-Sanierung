@@ -1,6 +1,7 @@
 import {buildValidationWorkbook,validationBackup} from './src/lib/validationExport';
-import {reviewConfigured,listValidationResults,classifyValidationResult,probeReviewRoleBinding} from './src/lib/validationReview';
-import {missionPostgresConfigured,saveMissionToPostgres,probeWriterRoleBinding} from './src/lib/missionPostgres';
+import {reviewConfigured,listValidationResults,classifyValidationResult,probeReviewRoleBinding,listGisResults,classifyGisResult} from './src/lib/validationReview';
+import {missionPostgresConfigured,saveMissionToPostgres,probeWriterRoleBinding,saveGisToPostgres} from './src/lib/missionPostgres';
+import {gisMeasurementSchema} from './src/lib/gisValidation';
 import {logValidationRoleReadiness} from './src/lib/validationRoleReadiness';
 import {mountGeoPhoto} from './src/lib/geoPhotoServer';
 import {mountLocationSurprise} from './src/lib/locationSurpriseServer';
@@ -126,7 +127,7 @@ const CopilotSchema = z.object({
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  const participantSessions = new Map<string,{expires:number;runId?:string;gisRequests?:number}>();
+  const participantSessions = new Map<string,{expires:number;runId?:string;gisRequests?:number;gisRunId?:string}>();
   const participantTTL = 4*60*60*1000;
   let participantWindow=Date.now(),participantStarts=0;
   const purgeParticipants=()=>{for(const [id,p] of participantSessions)if(p.expires<=Date.now())participantSessions.delete(id);};
@@ -159,9 +160,10 @@ async function startServer() {
           participantSessions.set(token,{expires:Date.now()+participantTTL});
           res.status(201).json({token});return;
         }
-        if(!['/api/participant/mission-results','/api/participant/gis/geocode'].includes(req.path)){res.status(404).json({error:'Participant route not available'});return;}
+        if(!['/api/participant/mission-results','/api/participant/gis/geocode','/api/participant/gis/results'].includes(req.path)){res.status(404).json({error:'Participant route not available'});return;}
         const token=req.get('X-Participant-Session')??'',session=participantSessions.get(token);
         if(!session){res.status(403).json({error:'Participant session expired'});return;}
+        if(req.path==='/api/participant/gis/results'&&req.get('X-External-GIS-Consent')!=='confirmed'){res.status(403).json({error:'GIS consent required'});return;}
         if(req.path==='/api/participant/gis/geocode'){
           if(req.get('X-External-GIS-Consent')!=='confirmed'){res.status(403).json({status:'UNAVAILABLE',message:'Ausdrückliche GIS-Zustimmung erforderlich.'});return;}
           if((session.gisRequests??0)>=4){res.status(429).json({status:'UNAVAILABLE',message:'Vier Adressabfragen pro Entdeckungsmission erreicht.'});return;}
@@ -203,6 +205,7 @@ async function startServer() {
   });
   app.use('/api/participant/mission-results',express.json({limit:'16kb'}));
   app.use('/api/participant/gis/geocode',express.json({limit:'2kb'}));
+  app.use('/api/participant/gis/results',express.json({limit:'2kb'}));
   app.use(express.json({ limit: '16mb' }));
   if(PILOT){
     mountLocationSurprise(app);
@@ -272,6 +275,21 @@ async function startServer() {
         return res.status(existed?200:201).json({ok:true,storage:'EPHEMERAL'});
       }catch{return res.status(500).json({error:'Measurement not confirmed'});}
     });
+    app.post('/api/participant/gis/results',async(req,res)=>{
+      const parsed=gisMeasurementSchema.safeParse(req.body);
+      if(!parsed.success)return res.status(400).json({error:'Invalid GIS measurement'});
+      const d=parsed.data;
+      const session=res.locals.participantSession as {gisRunId?:string;gisRequests?:number}|undefined;
+      if(!session)return res.status(403).json({error:'Participant session required'});
+      if(session.gisRunId&&session.gisRunId!==d.runId)return res.status(409).json({error:'GIS measurement already submitted'});
+      session.gisRunId=d.runId;
+      if(!missionPostgresConfigured())return res.status(503).json({error:'Permanent storage not configured'});
+      try{
+        const saved=await saveGisToPostgres(d,new Date().toISOString());
+        if(saved==='conflict')return res.status(409).json({error:'GIS measurement ID conflict'});
+        return res.status(saved==='inserted'?201:200).json({ok:true,storage:'POSTGRESQL'});
+      }catch{return res.status(503).json({error:'GIS storage not confirmed'});}
+    });
     // Separate review secret in addition to the protected pilot login.
     app.use('/api/pilot/validation', (req,res,next)=>{
       const expected=process.env.RESOURCELOOP_VALIDATION_REVIEW_SHA256??'';
@@ -282,6 +300,15 @@ async function startServer() {
     });
     app.get('/api/pilot/validation/results',async(_req,res)=>{
       try{return res.json(await listValidationResults());}catch{return res.status(503).json({error:'Review data unavailable'});}
+    });
+    app.get('/api/pilot/validation/gis-results',async(_req,res)=>{
+      try{return res.json(await listGisResults());}catch{return res.status(503).json({error:'GIS review data unavailable'});}
+    });
+    app.post('/api/pilot/validation/gis-classify',async(req,res)=>{
+      const parsed=z.object({runId:z.string().uuid(),classification:z.enum(['unclassified','selftest','participant'])}).strict().safeParse(req.body);
+      if(!parsed.success)return res.status(400).json({error:'Invalid GIS classification'});
+      try{return (await classifyGisResult(parsed.data.runId,parsed.data.classification))?res.json({ok:true}):res.status(404).json({error:'GIS measurement not found'});}
+      catch{return res.status(503).json({error:'GIS classification not confirmed'});}
     });
     app.get('/api/pilot/validation/export.xlsx',async(_req,res)=>{
       try{
