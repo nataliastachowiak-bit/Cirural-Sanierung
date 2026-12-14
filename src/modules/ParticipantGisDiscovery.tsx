@@ -49,7 +49,7 @@ export function ParticipantGisDiscovery(){
   if(!consent||!rating||!attempted.current||busy||sending.current||submitted)return;
   if(rating==='yes'&&tiles!=='Karte geladen.'&&!pending.current)return;
   sending.current=true;setSubmitting(true);setResult('');
-  const payload=pending.current??{version:'RL-GIS-01',runId:crypto.randomUUID(),caseId:participantCase(),outcome:rating as GisMeasurement['outcome'],addressFound:matches.length>0,mapLoaded:tiles==='Karte geladen.',consentVersion:'RL-GIS-01-consent-2026-12-14'};
+  const payload:GisMeasurement=pending.current??{version:'RL-GIS-01',runId:crypto.randomUUID(),caseId:participantCase(),outcome:rating as GisMeasurement['outcome'],addressFound:matches.length>0,mapLoaded:tiles==='Karte geladen.',consentVersion:'RL-GIS-01-consent-2026-12-14'};
   pending.current=payload;
   try{
    for(let attempt=0;attempt<2;attempt++){
