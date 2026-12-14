@@ -10,6 +10,7 @@ const address=(parts:string[])=>JSON.stringify(parts.map((p,i)=>i===4?countryAli
 const proof=(token:string,parts:string[])=>hash(token+':'+address(parts));
 const post=async(path:string,body:unknown)=>{
   const response=await fetch('/api/pilot/location-surprise/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+  if(response.status===503)throw Error('Privater Bildspeicher nicht verfügbar. Keine dauerhafte Speicherung bestätigt.');
   if(!response.ok)throw Error('Freigabe nicht verfügbar oder Eingabe stimmt nicht überein.');
   return response.json();
 };
@@ -77,6 +78,9 @@ export function LocationSurpriseSetup(){
   const [status,setStatus]=useState('');
   const [link,setLink]=useState('');
   const [credential,setCredential]=useState<{token:string;revoke:string}|null>(null);
+  const [storage,setStorage]=useState('CHECKING');
+  const [revokeCode,setRevokeCode]=useState('');
+  useEffect(()=>{let active=true;fetch('/api/pilot/location-surprise/storage',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Storage unavailable');return r.json();}).then(data=>{if(active)setStorage(data.storage==='DURABLE_CONFIGURED'?'DURABLE_CONFIGURED':'TEMPORARY');}).catch(()=>{if(active)setStorage('UNAVAILABLE');});return()=>{active=false;};},[]);
   const create=async()=>{
     const missing:string[]=[];
     const fields=['Straße','Hausnummer','PLZ','Stadt','Land'];
@@ -114,14 +118,23 @@ export function LocationSurpriseSetup(){
           second={proof:await proof(token,alternate),iv:iv2,cipher:toBase64(new Uint8Array(encrypted))};
         }finally{bm.close();}
       }
-      await post('create',{tokenHash:await hash(token),revokeHash:await hash(revoke),proof:await proof(token,parts),iv,cipher:toBase64(new Uint8Array(cipher)),...(second?{alternate:second}:{})});
-      setCredential({token,revoke});setLink(location.origin+'/#locationInvite='+token+'&key='+keyHex);setStatus('Freigabe erstellt: maximal 24 Stunden, endet auch bei Serverneustart.');setFile(null);
+      const receipt=await post('create',{tokenHash:await hash(token),revokeHash:await hash(revoke),proof:await proof(token,parts),iv,cipher:toBase64(new Uint8Array(cipher)),...(second?{alternate:second}:{})});
+      setCredential({token,revoke});setLink(location.origin+'/#locationInvite='+token+'&key='+keyHex);setStatus(receipt.storage==='DURABLE'&&receipt.expires===null?'Freigabe dauerhaft gespeichert. Kein automatisches Ablaufdatum.':'Freigabe erstellt: maximal 24 Stunden, endet auch bei Serverneustart.');setFile(null);setSecondFile(null);
     }catch(e){setStatus(e instanceof Error?e.message:'Erstellung fehlgeschlagen.');}
     finally{bitmap?.close();setBusy(false);}
   };
-  const revoke=async()=>{if(!credential)return;try{await post('revoke',credential);setLink('');setCredential(null);setStatus('Freigabe widerrufen. Bereits betrachtete oder kopierte Bilder können nicht zurückgerufen werden.');}catch{setStatus('Widerruf konnte nicht bestätigt werden.');}};
+  const revoke=async()=>{
+    const [token,secret,...extra]=revokeCode.trim().split(':');
+    const target=credential??(codePattern.test(token??'')&&codePattern.test(secret??'')&&!extra.length?{token,revoke:secret}:null);
+    if(!target){setStatus('Bitte einen gültigen privaten Widerrufscode eingeben.');return;}
+    setBusy(true);
+    try{await post('revoke',target);setLink('');setCredential(null);setRevokeCode('');setStatus('Freigabe widerrufen. Bereits betrachtete oder kopierte Bilder können nicht zurückgerufen werden.');}
+    catch{setStatus('Widerruf konnte nicht bestätigt werden.');}
+    finally{setBusy(false);}
+  };
   return <main className="min-h-screen bg-[#101714] text-[#F7F5EF] p-6"><section className="mx-auto max-w-xl space-y-4 rounded-lg border border-[#C6A45A] p-6">
     <h1 className="text-xl font-semibold text-[#C6A45A]">Private Standortüberraschung erstellen</h1>
+    <p className="rounded border border-[#C6A45A] p-3 text-sm">{storage==="DURABLE_CONFIGURED"?"Dauerhafter Speicher konfiguriert – Speicherung wird erst nach erfolgreichem Upload bestätigt.":storage==="TEMPORARY"?"Temporärer Speicher: 24 Stunden oder bis Serverneustart.":storage==="CHECKING"?"Speicherstatus wird geprüft …":"Speicherstatus nicht verfügbar."}</p>
     <p className="text-sm">Separat vom IHK-Test. Foto wird vor der Übertragung im Browser verschlüsselt. Nur ausgewählte Empfänger mit Pilotpasswort, Einladungslink und passender Adresse können es öffnen. Keine private Adresse im normalen GIS analysieren.</p>
     {['Straße','Hausnummer','PLZ','Stadt','Land'].map((label,i)=><label key={label} className="block text-sm">{label}<input className="block w-full rounded border border-[#C6A45A] bg-white p-2 text-[#101714] placeholder:text-gray-500 focus:ring-2 focus:ring-[#C6A45A]" value={parts[i]} onChange={e=>setParts(old=>old.map((v,j)=>i===j?e.target.value:v))}/></label>)}
     <label className="block text-sm">Referenzfoto<input className="block w-full rounded border border-[#C6A45A] bg-white p-2 text-[#101714] file:mr-2 file:rounded file:border-0 file:bg-[#063D2F] file:px-3 file:py-2 file:text-white" type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
@@ -130,6 +143,7 @@ export function LocationSurpriseSetup(){
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Ich möchte das Foto bewusst mit ausgewählten Personen teilen. Empfänger können Kopien anfertigen.</label>
     <button className="w-full bg-[#063D2F] text-white font-semibold border border-[#C6A45A] rounded p-3 disabled:opacity-50" type="button" disabled={busy||!!link} onClick={create}>{busy?"Bilder werden verschlüsselt …":"Privaten Freigabelink erstellen"}</button>
     {status&&<p role="status" aria-live="polite" className="rounded border border-[#C6A45A] bg-[#F7F5EF] text-[#101714] p-3">{status}</p>}
-    {link&&<><textarea readOnly value={link} className="w-full text-[#101714] rounded p-2" aria-label="Privater Freigabelink"/><button onClick={()=>navigator.clipboard.writeText(link).catch(()=>setStatus('Bitte Link manuell kopieren.'))}>Link kopieren</button><button className="block underline" onClick={revoke}>Freigabe widerrufen</button><p className="text-xs">Diesen Tab für den Widerruf offen lassen. Link nicht öffentlich teilen.</p></>}
+    {link&&<><textarea readOnly value={link} className="w-full text-[#101714] rounded p-2" aria-label="Privater Freigabelink"/><button onClick={()=>navigator.clipboard.writeText(link).catch(()=>setStatus('Bitte Link manuell kopieren.'))}>Link kopieren</button>{credential&&<><label className="block text-sm">Privater Widerrufscode<textarea readOnly value={credential.token+":"+credential.revoke} className="block w-full rounded bg-white p-2 text-[#101714]"/></label><button className="block underline" onClick={()=>navigator.clipboard.writeText(credential.token+":"+credential.revoke).catch(()=>setStatus("Bitte Widerrufscode manuell kopieren."))}>Widerrufscode kopieren</button></>}<button className="block underline" disabled={busy} onClick={revoke}>Freigabe widerrufen</button><p className="text-xs">Link nicht öffentlich teilen. Sichere den separaten Widerrufscode privat, damit du die Freigabe später wieder entfernen kannst.</p></>}
+    {!credential&&<details className="border border-[#C6A45A] rounded p-3"><summary>Bestehende Freigabe widerrufen</summary><label className="block text-sm mt-2">Privater Widerrufscode<input type="password" autoComplete="off" value={revokeCode} onChange={e=>setRevokeCode(e.target.value)} className="block w-full rounded bg-white p-2 text-[#101714]"/></label><button type="button" className="mt-2 underline" disabled={busy} onClick={revoke}>Bestehende Freigabe widerrufen</button></details>}
   </section></main>;
 }
