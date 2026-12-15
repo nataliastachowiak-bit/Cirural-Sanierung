@@ -1,6 +1,7 @@
 import {confirmExternalAi} from '../lib/aiPrivacy';
 import { pollutantHints } from '../lib/pollutantHints';
 import { scannerChecks } from '../lib/scannerChecks';
+import { suggestScannerCategory } from '../lib/scannerCategory';
 import React, { useRef, useState } from 'react';
 import { inspectImageQuality, type ImageQuality } from '../lib/imageQuality';
 import * as XLSX from 'xlsx';
@@ -252,16 +253,8 @@ export const SmartScannerView: React.FC = () => {
         setScanResult(data);
         setCompName(data.componentType || data.componentClass || 'Erfasstes Bauteil');
         setCompManufacturer(data.manufacturerHints || 'Unbekannt');
-        const cls = (data.componentClass || '').toLowerCase();
-        const typ = (data.componentType || '').toLowerCase();
         setCompLength(''); setCompHeight(''); setCompOpening('');
-        if (/innenwand|partition|interior wall/.test(typ+' '+cls)) setCompCategory('INTERIOR_WALL');
-        else if (/fassade|facade|fassadenverkleidung/.test(typ+' '+cls)) setCompCategory('FACADE_ELEMENT');
-        else if (cls.includes('fenster') || cls.includes('window') || /fenster|window/.test(typ)) setCompCategory('WINDOW');
-        else if (cls.includes('tür') || cls.includes('door')) setCompCategory('DOOR');
-        else if (cls.includes('innenwand') || cls.includes('partition')) setCompCategory('INTERIOR_WALL');
-        else if (cls.includes('fassade') || cls.includes('facade')) setCompCategory('FACADE_ELEMENT');
-        else setCompCategory('CUSTOM');
+        setCompCategory(suggestScannerCategory(data.componentType, data.componentClass));
 
         logAudit({
           projectId: activeProject.id,
@@ -781,6 +774,7 @@ export const SmartScannerView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-[#6E8276] mb-1">Bauteilkategorie</label>
+                  {scanResult && <p className="text-[11px] text-[#6E8276] mb-1">Automatischer Vorschlag – bitte vor der Übernahme fachlich prüfen und bei Bedarf ändern.</p>}
                   <select
                     value={compCategory}
                     onChange={(e) => setCompCategory(e.target.value as ComponentCategory)}
