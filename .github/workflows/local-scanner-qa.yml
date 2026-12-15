@@ -12,31 +12,29 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      # Diagnostic run: the existing Bun lockfile predates the current manifest.
-      # Do not silently downgrade dependencies to match it.
-      - name: Install current manifest and generate candidate lockfile
-        run: bun install
-      - name: Preserve candidate lockfile for review
+      - name: Install current manifest
+        run: npm install --no-audit --no-fund
+      - name: Preserve candidate npm lockfile
         uses: actions/upload-artifact@v4
         with:
-          name: local-scanner-candidate-bun-lock
-          path: bun.lock
+          name: local-scanner-candidate-package-lock
+          path: package-lock.json
       - name: TypeScript
+        run: npm run lint
+      - name: Build production assets before HTTP regression
         if: success() || failure()
-        run: bun run lint
+        run: npm run build
       - name: Unit and regression tests
         if: success() || failure()
-        run: bun run test
-      - name: Build
-        if: success() || failure()
-        run: bun run build
+        run: npm test
       - name: Dependency audit
         if: success() || failure()
-        run: bun audit
+        run: npm audit
       - name: Reproducibility gate
         if: success() || failure()
-        run: git diff --exit-code -- bun.lock
+        run: |
+          git ls-files --error-unmatch package-lock.json
+          git diff --exit-code -- package-lock.json
