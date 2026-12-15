@@ -1,4 +1,5 @@
 import {confirmExternalAi} from '../lib/aiPrivacy';
+import { pollutantHints } from '../lib/pollutantHints';
 import { scannerChecks } from '../lib/scannerChecks';
 import React, { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
@@ -56,9 +57,9 @@ export const SmartScannerView: React.FC = () => {
   const [compManufacturer, setCompManufacturer] = useState('');
   const [compZone, setCompZone] = useState('Bestandsbereich');
   const [compFloor, setCompFloor] = useState('EG');
-  const [compLength, setCompLength] = useState('1.0');
-  const [compHeight, setCompHeight] = useState('1.0');
-  const [compOpening, setCompOpening] = useState('0');
+  const [compLength, setCompLength] = useState('');
+  const [compHeight, setCompHeight] = useState('');
+  const [compOpening, setCompOpening] = useState('');
   const [compConfirmedMsg, setCompConfirmedMsg] = useState<string | null>(null);
 
   // Camera capture
@@ -100,6 +101,10 @@ export const SmartScannerView: React.FC = () => {
       </div>
     );
   }
+
+  const buildingYear = activeBuilding.profile.constructionYearUnknown ? null : activeBuilding.profile.constructionYear;
+  const riskHints = pollutantHints(buildingYear);
+  const unique = (items:string[]) => [...new Set(items.map(item=>item.trim()).filter(Boolean))];
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
@@ -202,7 +207,11 @@ export const SmartScannerView: React.FC = () => {
         setCompName(data.componentType || data.componentClass || 'Erfasstes Bauteil');
         setCompManufacturer(data.manufacturerHints || 'Unbekannt');
         const cls = (data.componentClass || '').toLowerCase();
-        if (cls.includes('fenster') || cls.includes('window')) setCompCategory('WINDOW');
+        const typ = (data.componentType || '').toLowerCase();
+        setCompLength(''); setCompHeight(''); setCompOpening('');
+        if (/innenwand|partition|interior wall/.test(typ+' '+cls)) setCompCategory('INTERIOR_WALL');
+        else if (/fassade|facade|fassadenverkleidung/.test(typ+' '+cls)) setCompCategory('FACADE_ELEMENT');
+        else if (cls.includes('fenster') || cls.includes('window') || /fenster|window/.test(typ)) setCompCategory('WINDOW');
         else if (cls.includes('tür') || cls.includes('door')) setCompCategory('DOOR');
         else if (cls.includes('innenwand') || cls.includes('partition')) setCompCategory('INTERIOR_WALL');
         else if (cls.includes('fassade') || cls.includes('facade')) setCompCategory('FACADE_ELEMENT');
@@ -229,7 +238,7 @@ export const SmartScannerView: React.FC = () => {
     const lengthM = Number(compLength);
     const heightM = Number(compHeight);
     const openingAreaM2 = Number(compOpening);
-    if (!Number.isFinite(lengthM) || lengthM <= 0 || !Number.isFinite(heightM) || heightM <= 0 || !Number.isFinite(openingAreaM2) || openingAreaM2 < 0 || openingAreaM2 > lengthM * heightM) {
+    if (!compName.trim() || !compLength.trim() || !compHeight.trim() || !compOpening.trim() || !Number.isFinite(lengthM) || lengthM <= 0 || !Number.isFinite(heightM) || heightM <= 0 || !Number.isFinite(openingAreaM2) || openingAreaM2 < 0 || openingAreaM2 > lengthM * heightM) {
       setScanError('Bitte gültige positive Abmessungen (Länge, Höhe) und Öffnungsfläche >= 0 eingeben.');
       return;
     }
@@ -262,7 +271,7 @@ export const SmartScannerView: React.FC = () => {
       remainingServiceLifeYears: null,
       technicalProofs: [],
       openInspectionRequirements:
-        scanResult ? scannerChecks(scanResult) : ['Materialschichten und Rohdichte im Product Twin ergänzen'],
+        unique([...(scanResult ? scannerChecks(scanResult) : ['Materialschichten und Rohdichte im Product Twin ergänzen']), ...riskHints]),
       photos: photos.map((p, idx) => ({
         id: `ph-${Date.now()}-${idx}`,
         url: p.dataUrl,
@@ -621,35 +630,37 @@ export const SmartScannerView: React.FC = () => {
               <TrustStatusLabel status={scanResult ? 'AI_HYPOTHESIS' : 'USER_PROVIDED'} />
             </div>
 
+            <div className="rounded-md border border-[#C6A45A] bg-[#F7F5EF] p-4 text-xs space-y-2">
+              <div className="font-semibold text-[#101714] flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-[#9A5B13]"/> Risk Intelligence · Gefahrstoff-Prüfbedarf</div>
+              <p>Gebäudekontext aus Building Intelligence: {buildingYear ?? 'UNKNOWN'} · {activeBuilding.profile.buildingType}</p>
+              <ul className="list-disc pl-4 space-y-1">{riskHints.map(hint=><li key={hint}>{hint}</li>)}</ul>
+              <p>Regelbasierte Hinweise, unabhängig von der Bild-KI. Kein Schadstoffnachweis, keine Freigabe. Baujahr und tatsächliche Einbauzeiten fachlich prüfen.</p>
+            </div>
             {scanResult?.provider === 'ollama' && <div className="text-xs font-medium text-[#063D2F]">Lokale KI · Ollama · {scanResult.model}</div>}
+            {scanResult && <div className="rounded-lg bg-[#063D2F] text-white p-4 space-y-2">
+              <div className="text-[11px] text-[#C6A45A] uppercase tracking-wider">Local Vision · KI-Hypothese</div>
+              <div className="text-lg font-semibold">{scanResult.componentType || scanResult.componentClass || 'Unbekannt'}</div>
+              <div className="text-xs">Mögliche Materialien: {unique(scanResult.materialHints).join(' · ') || 'Unbekannt'}</div>
+              <div className="text-xs">Sichtbare Schäden: {unique(scanResult.visibleDamages).join(' · ') || 'Keine Angabe – fachlich prüfen'}</div>
+            </div>}
             {scanResult ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs bg-[#F7F5EF] p-4 rounded border border-[#101714]/10">
                 <div>
                   <div className="font-semibold text-[#063D2F]">Erkannte Evidenz & Merkmale</div>
                   <ul className="list-disc pl-4 mt-1 space-y-0.5">
-                    {scanResult.evidence.map((e, i) => (
-                      <li key={i}>{e}</li>
-                    ))}
-                    {scanResult.constructionFeatures.map((f, i) => (
-                      <li key={`cf-${i}`}>{f}</li>
-                    ))}
+                    {unique([...scanResult.evidence,...scanResult.constructionFeatures]).map((e, i) => <li key={i}>{e}</li>)}
                   </ul>
                 </div>
                 <div>
                   <div className="font-semibold text-[#B91C1C]">Unsicherheiten & Nicht erkennbar</div>
                   <ul className="list-disc pl-4 mt-1 space-y-0.5">
-                    {scanResult.uncertainties.map((u, i) => (
-                      <li key={i}>{u}</li>
-                    ))}
-                    {scanResult.unobservableProperties.map((up, i) => (
-                      <li key={`up-${i}`}>{up}</li>
-                    ))}
+                    {unique([...scanResult.uncertainties,...scanResult.unobservableProperties]).map((u, i) => <li key={i}>{u}</li>)}
                   </ul>
                 </div>
                 <div>
                   <div className="font-semibold text-[#101714]">Notwendige Rückfragen</div>
                   <ul className="list-disc pl-4 mt-1 space-y-0.5 text-[#6E8276]">
-                    {scanResult.requiredFollowUpQuestions.map((q, i) => (
+                    {unique([...scanResult.requiredFollowUpQuestions,...scannerChecks(scanResult)]).map((q, i) => (
                       <li key={i}>{q}</li>
                     ))}
                   </ul>
@@ -657,7 +668,7 @@ export const SmartScannerView: React.FC = () => {
                 <div>
                   <div className="font-semibold text-[#101714]">Empfohlene Zusatzfotos</div>
                   <ul className="list-disc pl-4 mt-1 space-y-0.5 text-[#6E8276]">
-                    {scanResult.recommendedAdditionalPhotos.map((ph, i) => (
+                    {unique(scanResult.recommendedAdditionalPhotos).map((ph, i) => (
                       <li key={i}>{ph}</li>
                     ))}
                   </ul>
@@ -740,6 +751,7 @@ export const SmartScannerView: React.FC = () => {
                     <input
                       type="number"
                       step="0.01"
+                      placeholder="Unbekannt"
                       value={compLength}
                       onChange={(e) => setCompLength(e.target.value)}
                       className="w-full px-3 py-2 border border-[#101714]/20 rounded-md font-mono"
@@ -750,6 +762,7 @@ export const SmartScannerView: React.FC = () => {
                     <input
                       type="number"
                       step="0.01"
+                      placeholder="Unbekannt"
                       value={compHeight}
                       onChange={(e) => setCompHeight(e.target.value)}
                       className="w-full px-3 py-2 border border-[#101714]/20 rounded-md font-mono"
@@ -760,6 +773,7 @@ export const SmartScannerView: React.FC = () => {
                     <input
                       type="number"
                       step="0.01"
+                      placeholder="Unbekannt"
                       value={compOpening}
                       onChange={(e) => setCompOpening(e.target.value)}
                       className="w-full px-3 py-2 border border-[#101714]/20 rounded-md font-mono"
@@ -772,6 +786,7 @@ export const SmartScannerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={confirmAndCreateProductTwin}
+                  disabled={scanning || !compName.trim() || !compLength.trim() || !compHeight.trim() || !compOpening.trim()}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#101714] text-white text-xs font-medium hover:bg-[#063D2F]"
                 >
                   <Plus className="w-3.5 h-3.5 text-[#C6A45A]" />
