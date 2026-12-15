@@ -31,7 +31,7 @@ const PORT = Number(process.env.PORT || 3000);
 const PILOT=process.env.RESOURCELOOP_PILOT==='enabled';
 // Opt-in local-only scanner experiment. Never activate in the protected pilot.
 const LOCAL_OLLAMA=!PILOT&&process.env.RESOURCELOOP_SCANNER_PROVIDER==='ollama';
-const OLLAMA_MODEL='qwen3-vl:2b-instruct';
+const OLLAMA_MODEL=process.env.RESOURCELOOP_OLLAMA_MODEL==='qwen3-vl:2b-instruct'?'qwen3-vl:2b-instruct':'qwen3-vl:4b-instruct';
 const pilotOrigin=PILOT?new URL(process.env.RESOURCELOOP_PILOT_ORIGIN??'https://invalid.invalid'):null;
 const pilotHash=process.env.RESOURCELOOP_PILOT_PASSWORD_SHA256??'';
 if(PILOT&&(!/^[a-f0-9]{64}$/.test(pilotHash)||pilotOrigin?.protocol!=='https:'||pilotOrigin.hostname==='invalid.invalid'||pilotOrigin.origin!==process.env.RESOURCELOOP_PILOT_ORIGIN||process.env.NODE_ENV!=='production'||process.env.RESOURCELOOP_EXTERNAL_AI==='enabled'))throw new Error('Pilot configuration invalid; refusing startup');
@@ -734,7 +734,7 @@ ${langRule}`;
           headers:{'Content-Type':'application/json'},
           body:JSON.stringify({model:OLLAMA_MODEL,stream:false,format:schema,options:{temperature:0,num_ctx:8192},messages:[
             {role:'system',content:'Du bist ein vorsichtiger Bau-Inspektionsassistent. Gib ausschließlich überprüfbare Sichtbeobachtungen als Hypothese aus. Keine Schadstoffdiagnose oder Freigabe. Unsichere Eigenschaften als unbekannt kennzeichnen.'},
-            {role:'user',content:promptText+'\nKein Nachweis von Gefahrstoffen oder Schadstofffreiheit durch Fotos. Alter und Materialart nicht als sicher darstellen. Bei Verdacht fachliche Prüfung vor Eingriffen empfehlen. JSON-Schema: '+JSON.stringify(schema),images:[validated[0].data!]}
+            {role:'user',content:promptText+'\nEs liegt genau ein Foto vor. Beschreibe zuerst das tatsächlich sichtbare Hauptbauteil möglichst konkret (componentClass, componentType). Nenne in materialHints plausible Materialkandidaten ausdrücklich als unbestätigt und begründe sie durch sichtbare Merkmale. constructionFeatures: konkrete Form, Oberfläche, Fugen, Anschlüsse und Befestigung, soweit sichtbar. visibleDamages: nur tatsächlich erkennbare Schäden; falls keine eindeutig sichtbar, sage das ausdrücklich, ohne Schadensfreiheit zu behaupten. evidence: konkrete Beobachtungen zu Bild 1, keine generischen Platzhalter oder Wiederholungen. uncertainties: konkrete fehlende Informationen; keine erfundenen Maße, Hersteller, Baujahre oder Schadstoffbefunde. recommendedAdditionalPhotos: beschreibe sinnvolle neue Aufnahmen, keine erfundenen bereits vorliegenden Bilder. Bei plausiblen Gefahrstoffrisiken nur fachlichen Prüfbedarf nennen, keine Diagnose oder Freigabe. Bei unscharfem Foto keine Materialzuordnung erzwingen. Antworte knapp und ohne Duplikate. Unbekannte Textfelder mit Unbekannt, nicht belegbare Listen mit [] ausgeben. JSON-Schema: '+JSON.stringify(schema),images:[validated[0].data!]}
           ]})
         });
         if(!localResponse.ok){res.status(502).json({error:'Ollama antwortet mit einem Fehler. Prüfe, ob das lokale Modell '+OLLAMA_MODEL+' installiert ist.'});return;}
