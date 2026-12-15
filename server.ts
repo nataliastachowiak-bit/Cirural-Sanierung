@@ -739,7 +739,12 @@ ${langRule}`;
         });
         if(!localResponse.ok){res.status(502).json({error:'Ollama antwortet mit einem Fehler. Prüfe, ob das lokale Modell '+OLLAMA_MODEL+' installiert ist.'});return;}
         const localBody=await localResponse.json() as {message?:{content?:string}};
-        const data=validateScanResponse(JSON.parse(localBody.message?.content??'{}'),false);
+        let data;
+        try {
+          data=validateScanResponse(JSON.parse(localBody.message?.content??'{}'),false);
+        } catch {
+          res.status(422).json({error:'Ollama lieferte kein verwertbares strukturiertes Ergebnis. Erneut versuchen, ein schärferes Foto verwenden oder manuell erfassen. Bildqualität und Fehlerursache sind nicht bestätigt. Keine Cloud-Ersatzanalyse.'});return;
+        }
         res.json({...data,status:'AI_HYPOTHESIS',provider:'ollama',model:OLLAMA_MODEL,analyzedAt:new Date().toISOString(),analyzedFileCount:1});return;
       }
       const response = await ai!.models.generateContent({
@@ -783,6 +788,9 @@ ${langRule}`;
         analyzedFileCount: validated.length,
       });
     } catch (error) {
+      if(LOCAL_OLLAMA && error instanceof Error && (error.name==='TimeoutError'||error.name==='AbortError')){
+        res.status(504).json({error:'Lokale KI-Zeitüberschreitung. Andere rechenintensive Programme schließen, erneut versuchen oder manuell erfassen. Keine Cloud-Ersatzanalyse.'});return;
+      }
       res.status(502).json({
         error: LOCAL_OLLAMA?'Lokale Ollama-Analyse fehlgeschlagen. Prüfe Ollama, Modell und verfügbare Ressourcen. Keine Cloud-Ersatzanalyse ausgeführt.':'Multimodale Scanner-Analyse fehlgeschlagen',
       });
