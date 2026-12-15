@@ -14,7 +14,7 @@ import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {validateWorkspace} from './src/lib/workspaceValidation';
 import { fetchConstructionIndexTable } from './src/lib/genesisClient';
-import { validateScanResponse, validateDocumentResponse } from './src/lib/aiResponseValidation';
+import { validateScanResponse, validateDocumentResponse, scanResponseSchema } from './src/lib/aiResponseValidation';
 import { validateUpload } from './src/lib/uploadValidation';
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
@@ -29,6 +29,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const PILOT=process.env.RESOURCELOOP_PILOT==='enabled';
+// Opt-in local-only scanner experiment. Never activate in the protected pilot.
+const LOCAL_OLLAMA=!PILOT&&process.env.RESOURCELOOP_SCANNER_PROVIDER==='ollama';
+const OLLAMA_MODEL='qwen3-vl:2b-instruct';
 const pilotOrigin=PILOT?new URL(process.env.RESOURCELOOP_PILOT_ORIGIN??'https://invalid.invalid'):null;
 const pilotHash=process.env.RESOURCELOOP_PILOT_PASSWORD_SHA256??'';
 if(PILOT&&(!/^[a-f0-9]{64}$/.test(pilotHash)||pilotOrigin?.protocol!=='https:'||pilotOrigin.hostname==='invalid.invalid'||pilotOrigin.origin!==process.env.RESOURCELOOP_PILOT_ORIGIN||process.env.NODE_ENV!=='production'||process.env.RESOURCELOOP_EXTERNAL_AI==='enabled'))throw new Error('Pilot configuration invalid; refusing startup');
@@ -345,6 +348,8 @@ async function startServer() {
     res.json({
       ok: true,
       pilotMode:PILOT,
+      scannerProvider:PILOT?'disabled':LOCAL_OLLAMA?'ollama':process.env.RESOURCELOOP_EXTERNAL_AI==='enabled'?'gemini':'disabled',
+      scannerModel:LOCAL_OLLAMA?OLLAMA_MODEL:null,
       geminiConfigured: PILOT?false:hasGemini,
       externalAiEnabled: process.env.RESOURCELOOP_EXTERNAL_AI==='enabled',
       persistenceMode: 'LOCAL_SERVER_AND_BROWSER',
@@ -696,14 +701,15 @@ ${langInstruction}`,
       res.status(400).json({ error: 'Ungültige oder zu große Datei.' });
       return;
     }
-    if(process.env.RESOURCELOOP_EXTERNAL_AI!=='enabled'){
-      res.status(503).json({error:'External AI disabled by local privacy policy'});return;
+    if(LOCAL_OLLAMA){
+      if(req.get('X-Local-AI-Consent')!=='confirmed'){res.status(403).json({error:'Lokale KI-Analyse muss bestätigt werden.'});return;}
+      if(validated.length!==1||!['image/jpeg','image/png','image/webp'].includes(validated[0].mimeType)){res.status(400).json({error:'Lokaler Ollama-Test: genau ein Foto (JPEG, PNG oder WebP), keine PDF-Datei.'});return;}
+    }else{
+      if(process.env.RESOURCELOOP_EXTERNAL_AI!=='enabled'){res.status(503).json({error:'External AI disabled by local privacy policy'});return;}
+      if(req.get('X-External-AI-Consent')!=='confirmed'){res.status(403).json({error:'Explicit external AI transmission confirmation required'});return;}
     }
-    if(req.get('X-External-AI-Consent')!=='confirmed'){
-      res.status(403).json({error:'Explicit external AI transmission confirmation required'});return;
-    }
-    const ai = getAiClient();
-    if (!ai) { res.status(503).json({ error: 'GEMINI_API_KEY ist nicht konfiguriert.' }); return; }
+    const ai = LOCAL_OLLAMA?null:getAiClient();
+    if (!LOCAL_OLLAMA&&!ai) { res.status(503).json({ error: 'GEMINI_API_KEY ist nicht konfiguriert.' }); return; }
 
     const langRule =
       language === 'en' ? 'Respond in English.' : language === 'pl' ? 'Respond in Polish.' : 'Antworte auf Deutsch.';
@@ -720,7 +726,23 @@ VERBINDLICHE REGELN:
 ${langRule}`;
 
     try {
-      const response = await ai.models.generateContent({
+      if(LOCAL_OLLAMA){
+        // Fixed loopback endpoint and local model; no remote URL or fallback provider.
+        const schema=z.toJSONSchema(scanResponseSchema);
+        const localResponse=await fetch('http://127.0.0.1:11434/api/chat',{
+          method:'POST',redirect:'error',signal:AbortSignal.timeout(240000),
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({model:OLLAMA_MODEL,stream:false,format:schema,options:{temperature:0,num_ctx:8192},messages:[
+            {role:'system',content:'Du bist ein vorsichtiger Bau-Inspektionsassistent. Gib ausschließlich überprüfbare Sichtbeobachtungen als Hypothese aus. Keine Schadstoffdiagnose oder Freigabe. Unsichere Eigenschaften als unbekannt kennzeichnen.'},
+            {role:'user',content:promptText+'\nKein Nachweis von Gefahrstoffen oder Schadstofffreiheit durch Fotos. Alter und Materialart nicht als sicher darstellen. Bei Verdacht fachliche Prüfung vor Eingriffen empfehlen. JSON-Schema: '+JSON.stringify(schema),images:[validated[0].data!]}
+          ]})
+        });
+        if(!localResponse.ok){res.status(502).json({error:'Ollama antwortet mit einem Fehler. Prüfe, ob das lokale Modell '+OLLAMA_MODEL+' installiert ist.'});return;}
+        const localBody=await localResponse.json() as {message?:{content?:string}};
+        const data=validateScanResponse(JSON.parse(localBody.message?.content??'{}'),false);
+        res.json({...data,status:'AI_HYPOTHESIS',provider:'ollama',model:OLLAMA_MODEL,analyzedAt:new Date().toISOString(),analyzedFileCount:1});return;
+      }
+      const response = await ai!.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: {
           parts: [
@@ -762,7 +784,7 @@ ${langRule}`;
       });
     } catch (error) {
       res.status(502).json({
-        error: 'Multimodale Scanner-Analyse fehlgeschlagen',
+        error: LOCAL_OLLAMA?'Lokale Ollama-Analyse fehlgeschlagen. Prüfe Ollama, Modell und verfügbare Ressourcen. Keine Cloud-Ersatzanalyse ausgeführt.':'Multimodale Scanner-Analyse fehlgeschlagen',
       });
     }
   });
