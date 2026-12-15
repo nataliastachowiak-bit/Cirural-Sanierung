@@ -39,7 +39,7 @@ interface ScanResultState {
 }
 
 export const SmartScannerView: React.FC = () => {
-  const { activeProject, activeBuilding, addComponent, addDocument, setActiveNav, language, logAudit, state } =
+  const { activeProject, activeBuilding, addComponent, addDocument, setActiveNav, language, logAudit, state, syncStatus } =
     useWorkspace();
 
   const [mode, setMode] = useState<'SCANNER' | 'EXCEL' | 'DOCUMENT'>('SCANNER');
@@ -66,6 +66,8 @@ export const SmartScannerView: React.FC = () => {
   const [compHeight, setCompHeight] = useState('');
   const [compOpening, setCompOpening] = useState('');
   const [compConfirmedMsg, setCompConfirmedMsg] = useState<string | null>(null);
+  const [compSaveError, setCompSaveError] = useState<string | null>(null);
+  const [createdComponentId, setCreatedComponentId] = useState<string | null>(null);
 
   // Camera capture
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -115,6 +117,7 @@ export const SmartScannerView: React.FC = () => {
   // Already saved Product Twins are not modified.
   const resetPhotoDraft = () => {
     setScanResult(null); setScanError(null); setCompConfirmedMsg(null); setQualityOverride(false);
+    setCompSaveError(null); setCreatedComponentId(null);
     setCompName(''); setCompManufacturer(''); setCompCategory('CUSTOM');
     setCompLength(''); setCompHeight(''); setCompOpening('');
     setCompZone('Bestandsbereich'); setCompFloor('EG');
@@ -277,14 +280,27 @@ export const SmartScannerView: React.FC = () => {
     }
   };
 
+  const missingComponentFields = [
+    !compName.trim() ? 'Bauteilbezeichnung' : '',
+    !compLength.trim() ? 'Länge' : '',
+    !compHeight.trim() ? 'Höhe' : '',
+    !compOpening.trim() ? 'Öffnungsfläche (0 eingeben, wenn keine Öffnung vorhanden)' : '',
+  ].filter(Boolean);
+  const componentCreated = !!createdComponentId && activeProject.components.some(c=>c.id===createdComponentId);
   const confirmAndCreateProductTwin = () => {
-    if (scanning || readingPhotos || cameraStarting || cameraActive) return;
+    if (scanning || readingPhotos || cameraStarting || cameraActive || createdComponentId) return;
+    setCompSaveError(null);
     const lengthM = Number(compLength);
     const heightM = Number(compHeight);
     const openingAreaM2 = Number(compOpening);
-    if (!compName.trim() || !compLength.trim() || !compHeight.trim() || !compOpening.trim() || !Number.isFinite(lengthM) || lengthM <= 0 || !Number.isFinite(heightM) || heightM <= 0 || !Number.isFinite(openingAreaM2) || openingAreaM2 < 0 || openingAreaM2 > lengthM * heightM) {
-      setScanError('Bitte gültige positive Abmessungen (Länge, Höhe) und Öffnungsfläche >= 0 eingeben.');
-      return;
+    if (missingComponentFields.length) {
+      setCompSaveError('Bitte ergänzen: '+missingComponentFields.join(', ')+'.'); return;
+    }
+    if (!Number.isFinite(lengthM) || lengthM <= 0 || !Number.isFinite(heightM) || heightM <= 0 || !Number.isFinite(openingAreaM2) || openingAreaM2 < 0 || openingAreaM2 > lengthM * heightM) {
+      setCompSaveError('Länge und Höhe müssen größer als 0 sein. Die Öffnungsfläche muss zwischen 0 und Länge × Höhe liegen.'); return;
+    }
+    if (syncStatus==='ERROR') {
+      setCompSaveError('Workspace-Speicherung ist gestört. Vor dem Neuladen den Entwurf als JSON sichern und den Speicherhinweis beachten.'); return;
     }
 
     const compId = `comp-${Date.now()}`;
@@ -346,8 +362,13 @@ export const SmartScannerView: React.FC = () => {
       updatedAt: new Date().toISOString(),
     };
 
-    addComponent(activeProject.id, newComp);
-    setCompConfirmedMsg(`Bauteil „${newComp.name}“ nach menschlicher Bestätigung im Product Twin angelegt.`);
+    try {
+      addComponent(activeProject.id, newComp);
+      setCreatedComponentId(compId);
+      setCompConfirmedMsg(`Bauteil „${newComp.name}“ wurde zur Übernahme bestätigt.`);
+    } catch (error) {
+      setCompSaveError(error instanceof Error ? error.message : 'Bauteil konnte nicht angelegt werden.');
+    }
   };
 
   // Excel Handlers
@@ -844,17 +865,19 @@ export const SmartScannerView: React.FC = () => {
                 </div>
               </div>
 
+              {missingComponentFields.length>0 && !createdComponentId && <p className="text-xs text-[#9A5B13]">Noch erforderlich: {missingComponentFields.join(', ')}.</p>}
+              {compSaveError && <div role="alert" className="p-3 rounded border border-[#B91C1C]/30 bg-[#FEF2F2] text-xs text-[#B91C1C]">{compSaveError}</div>}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                 <button
                   type="button"
                   onClick={confirmAndCreateProductTwin}
-                  disabled={scanning || readingPhotos || cameraStarting || cameraActive || !compName.trim() || !compLength.trim() || !compHeight.trim() || !compOpening.trim()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#101714] text-white text-xs font-medium hover:bg-[#063D2F]"
+                  disabled={scanning || readingPhotos || cameraStarting || cameraActive || !!createdComponentId}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#101714] text-white text-xs font-medium hover:bg-[#063D2F] disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Plus className="w-3.5 h-3.5 text-[#C6A45A]" />
-                  <span>Bestätigen & im Product Twin speichern</span>
+                  <span>{createdComponentId?'Bauteil bereits übernommen':'Bestätigen & im Product Twin speichern'}</span>
                 </button>
-                {compConfirmedMsg && (
+                {componentCreated && (
                   <button
                     type="button"
                     onClick={() => setActiveNav('product_twin')}
@@ -865,10 +888,11 @@ export const SmartScannerView: React.FC = () => {
                 )}
               </div>
 
-              {compConfirmedMsg && (
-                <div className="p-3 rounded border border-[#063D2F]/30 bg-[#063D2F]/5 text-xs text-[#063D2F] flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{compConfirmedMsg}</span>
+              {createdComponentId && (
+                <div role="status" className="p-3 rounded border border-[#063D2F]/30 bg-[#063D2F]/5 text-xs text-[#063D2F] space-y-1">
+                  <p>{componentCreated ? compConfirmedMsg+' Bauteil im aktuellen Projekt vorhanden.' : 'Übernahme in den Workspace noch nicht bestätigt.'}</p>
+                  <p>{syncStatus==='ERROR'?'Workspace-Speicherfehler: Entwurf vor Neuladen sichern.':syncStatus==='SAVING'?'Workspace wird gespeichert …':'Aktueller Workspace-Speicherstatus: lokal gespeichert.'}</p>
+                  <button type="button" className="underline" onClick={clearPhotos} disabled={scanning||readingPhotos||cameraStarting||cameraActive}>Neue Erfassung starten</button>
                 </div>
               )}
             </div>
