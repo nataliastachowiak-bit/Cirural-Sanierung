@@ -12,6 +12,7 @@ import {
   Loader2,
   Plus,
   QrCode,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
@@ -44,6 +45,8 @@ export const SmartScannerView: React.FC = () => {
 
   // Multimodal Scanner State
   const [photos, setPhotos] = useState<Array<{ dataUrl: string; mimeType: string; name: string }>>([]);
+  const [readingPhotos, setReadingPhotos] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [userHint, setUserHint] = useState('');
   const [qrCodeText, setQrCodeText] = useState('');
   const [scaleCalibrated, setScaleCalibrated] = useState(false);
@@ -106,23 +109,54 @@ export const SmartScannerView: React.FC = () => {
   const riskHints = pollutantHints(buildingYear);
   const unique = (items:string[]) => [...new Set(items.map(item=>item.trim()).filter(Boolean))];
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setPhotos((prev) => [
-            ...prev,
-            { dataUrl: reader.result as string, mimeType: file.type || 'image/jpeg', name: file.name },
-          ]);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+  // Any changed photo selection starts a fresh draft, never reusing prior AI output.
+  // Already saved Product Twins are not modified.
+  const resetPhotoDraft = () => {
+    setScanResult(null); setScanError(null); setCompConfirmedMsg(null);
+    setCompName(''); setCompManufacturer(''); setCompCategory('CUSTOM');
+    setCompLength(''); setCompHeight(''); setCompOpening('');
+    setCompZone('Bestandsbereich'); setCompFloor('EG');
+    setUserHint(''); setQrCodeText(''); setScaleCalibrated(false);
+  };
+  const removePhoto = (index:number) => {
+    if (scanning || readingPhotos || cameraStarting || cameraActive) return;
+    setPhotos(prev=>prev.filter((_,i)=>i!==index));
+    resetPhotoDraft();
+  };
+  const clearPhotos = () => {
+    if (scanning || readingPhotos || cameraStarting || cameraActive) return;
+    setPhotos([]);
+    resetPhotoDraft();
+  };
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.currentTarget.files ?? []);
+    e.currentTarget.value = ''; // Allow selecting the same file again.
+    if (!files.length || scanning || readingPhotos || cameraStarting || cameraActive) return;
+    if (files.length > 5 || files.reduce((total,file)=>total+file.size,0)>10*1024*1024) {
+      setScanError('Maximal fünf Dateien und insgesamt 10 MB zulässig.'); return;
+    }
+    if (files.some(file=>!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))) {
+      setScanError('Nur JPEG, PNG, WebP und PDF sind zulässig.'); return;
+    }
+    setReadingPhotos(true);
+    try {
+      const next = await Promise.all(files.map(file=>new Promise<{dataUrl:string;mimeType:string;name:string}>((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>typeof reader.result==='string'?resolve({dataUrl:reader.result,mimeType:file.type,name:file.name}):reject(new Error('Datei konnte nicht gelesen werden.'));
+        reader.onerror=()=>reject(new Error('Datei konnte nicht gelesen werden.'));
+        reader.onabort=()=>reject(new Error('Dateiauswahl abgebrochen.'));
+        reader.readAsDataURL(file);
+      })));
+      resetPhotoDraft();
+      setPhotos(next);
+    } catch {
+      setScanError('Datei konnte nicht gelesen werden. Bisherige Auswahl bleibt erhalten.');
+    } finally { setReadingPhotos(false); }
   };
 
   const startCamera = async () => {
+    if (scanning || readingPhotos || cameraStarting || cameraActive) return;
+    setCameraStarting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       streamRef.current = stream;
@@ -134,11 +168,11 @@ export const SmartScannerView: React.FC = () => {
       }, 50);
     } catch {
       setScanError('Kamerazugriff im Browser nicht verfügbar oder abgelehnt. Bitte Foto-Upload nutzen.');
-    }
+    } finally { setCameraStarting(false); }
   };
 
   const capturePhoto = () => {
-    if (!videoRef.current) return;
+    if (!videoRef.current || scanning || readingPhotos || videoRef.current.readyState < 2) return;
     const canvas = document.createElement('canvas');
     canvas.width = videoRef.current.videoWidth || 640;
     canvas.height = videoRef.current.videoHeight || 480;
@@ -146,7 +180,8 @@ export const SmartScannerView: React.FC = () => {
     if (ctx) {
       ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
-      setPhotos((prev) => [...prev, { dataUrl, mimeType: 'image/jpeg', name: `kamera-${Date.now()}.jpg` }]);
+      resetPhotoDraft();
+      setPhotos([{ dataUrl, mimeType: 'image/jpeg', name: `kamera-${Date.now()}.jpg` }]);
     }
     stopCamera();
   };
@@ -158,6 +193,7 @@ export const SmartScannerView: React.FC = () => {
   };
 
   const runGeminiScan = async () => {
+    if (scanning || readingPhotos || cameraStarting || cameraActive) return;
     if (photos.length === 0) {
       setScanError('Bitte mindestens ein Foto oder Dokument für den KI-Scanner hochladen.');
       return;
@@ -235,6 +271,7 @@ export const SmartScannerView: React.FC = () => {
   };
 
   const confirmAndCreateProductTwin = () => {
+    if (scanning || readingPhotos || cameraStarting || cameraActive) return;
     const lengthM = Number(compLength);
     const heightM = Number(compHeight);
     const openingAreaM2 = Number(compOpening);
@@ -488,6 +525,7 @@ export const SmartScannerView: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setMode(tab.id)}
+                disabled={scanning || readingPhotos || cameraStarting || cameraActive}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
                   mode === tab.id ? 'bg-[#101714] text-white' : 'text-[#6E8276] hover:text-[#101714]'
                 }`}
@@ -510,12 +548,13 @@ export const SmartScannerView: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-[#101714]/20 bg-[#F7F5EF] text-xs font-medium cursor-pointer hover:border-[#063D2F]">
                 <Upload className="w-3.5 h-3.5" />
-                <span>Fotos / PDF wählen</span>
+                <span>{readingPhotos ? 'Dateien werden gelesen…' : photos.length ? 'Neue Fotos / PDF wählen' : 'Fotos / PDF wählen'}</span>
                 <input
                   type="file"
                   multiple
                   accept="image/jpeg,image/png,image/webp,application/pdf"
                   onChange={handlePhotoUpload}
+                  disabled={scanning || readingPhotos || cameraStarting || cameraActive}
                   className="hidden"
                 />
               </label>
@@ -524,6 +563,7 @@ export const SmartScannerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={startCamera}
+                  disabled={scanning || readingPhotos || cameraStarting}
                   className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-[#101714]/20 bg-white text-xs font-medium hover:bg-[#F7F5EF]"
                 >
                   <Camera className="w-3.5 h-3.5" />
@@ -541,6 +581,7 @@ export const SmartScannerView: React.FC = () => {
               )}
             </div>
 
+            {cameraActive && <button type="button" onClick={stopCamera} className="text-xs underline text-[#063D2F]">Kamera schließen</button>}
             {cameraActive && (
               <div className="rounded overflow-hidden border border-[#101714]/20 bg-black">
                 <video ref={videoRef} autoPlay playsInline className="w-full h-56 object-cover" />
@@ -548,6 +589,11 @@ export const SmartScannerView: React.FC = () => {
             )}
 
             {photos.length > 0 && (
+              <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span>{photos.length} Datei(en) · neue Auswahl ersetzt bisherige Fotos</span>
+                <button type="button" onClick={clearPhotos} disabled={scanning || readingPhotos || cameraStarting || cameraActive} className="inline-flex items-center gap-1 text-[#B91C1C] disabled:opacity-40"><Trash2 className="w-3.5 h-3.5"/>Alle entfernen</button>
+              </div>
               <div className="grid grid-cols-3 gap-2">
                 {photos.map((p, idx) => (
                   <div key={idx} className="relative border border-[#101714]/15 rounded overflow-hidden h-24 bg-[#F7F5EF]">
@@ -558,8 +604,11 @@ export const SmartScannerView: React.FC = () => {
                     ) : (
                       <img src={p.dataUrl} alt={p.name} className="w-full h-full object-cover" />
                     )}
+                    <button type="button" aria-label={'Foto entfernen: '+p.name} title="Foto entfernen" onClick={()=>removePhoto(idx)} disabled={scanning || readingPhotos || cameraStarting || cameraActive} className="absolute top-1 right-1 bg-white text-[#B91C1C] p-1.5 rounded shadow disabled:opacity-40"><Trash2 className="w-4 h-4"/></button>
                   </div>
                 ))}
+              </div>
+              <p className="text-[11px] text-[#6E8276]">Beim Bildwechsel werden alte KI-Ergebnisse und der Erfassungsentwurf zurückgesetzt. Gespeicherte Bauteile bleiben erhalten.</p>
               </div>
             )}
 
@@ -606,7 +655,7 @@ export const SmartScannerView: React.FC = () => {
             <button
               type="button"
               onClick={runGeminiScan}
-              disabled={scanning || photos.length === 0}
+              disabled={scanning || readingPhotos || cameraStarting || cameraActive || photos.length === 0}
               className="w-full py-2.5 rounded-md bg-[#063D2F] text-white text-xs font-medium hover:bg-[#101714] disabled:opacity-40 inline-flex items-center justify-center gap-2"
             >
               {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4 text-[#C6A45A]" />}
@@ -786,7 +835,7 @@ export const SmartScannerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={confirmAndCreateProductTwin}
-                  disabled={scanning || !compName.trim() || !compLength.trim() || !compHeight.trim() || !compOpening.trim()}
+                  disabled={scanning || readingPhotos || cameraStarting || cameraActive || !compName.trim() || !compLength.trim() || !compHeight.trim() || !compOpening.trim()}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#101714] text-white text-xs font-medium hover:bg-[#063D2F]"
                 >
                   <Plus className="w-3.5 h-3.5 text-[#C6A45A]" />
