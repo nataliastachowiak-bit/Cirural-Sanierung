@@ -14,21 +14,35 @@ jobs:
     permissions:
       contents: write
       actions: read
+    outputs:
+      tested-sha: ${{ steps.pin.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: existing
+        name: Check if lockfile is already tracked
+        run: |
+          if git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
+            echo "tracked=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tracked=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Download exact tested candidate from run 49523300418
+        if: steps.existing.outputs.tracked == 'false'
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 49523300418
           name: local-scanner-candidate-package-lock
           path: ${{ runner.temp }}/tested-lock
-      - name: Verify and commit only the reviewed lockfile to the isolated branch
+      - id: pin
+        name: Verify and commit only the reviewed lockfile to the isolated branch
         shell: bash
         run: |
           set -euo pipefail
           if git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
-            echo "Lockfile already tracked; no write."
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git show a086dfdabe09784bc697cce476fb91fea2f77b9f:package.json > "$RUNNER_TEMP/tested-manifest.json"
@@ -41,21 +55,20 @@ jobs:
           test "$(git diff --cached --name-only)" = "package-lock.json"
           git commit -m "Pin exact tested npm dependency lockfile"
           git push origin HEAD:refs/heads/feature/local-ollama-scanner
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   quality:
+    needs: import-tested-lockfile
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.import-tested-lockfile.outputs.tested-sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install current manifest
-        run: npm install --no-audit --no-fund
-      - name: Preserve candidate npm lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: local-scanner-candidate-package-lock
-          path: package-lock.json
+      - name: Reproducible installation
+        run: npm ci --no-audit --no-fund
       - name: TypeScript
         run: npm run lint
       - name: Build production assets before HTTP regression
@@ -72,3 +85,4 @@ jobs:
         run: |
           git ls-files --error-unmatch package-lock.json
           git diff --exit-code -- package-lock.json
+          git rev-parse HEAD
