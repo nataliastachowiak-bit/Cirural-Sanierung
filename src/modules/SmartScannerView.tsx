@@ -2,6 +2,7 @@ import {confirmExternalAi} from '../lib/aiPrivacy';
 import { pollutantHints } from '../lib/pollutantHints';
 import { scannerChecks } from '../lib/scannerChecks';
 import React, { useRef, useState } from 'react';
+import { inspectImageQuality, type ImageQuality } from '../lib/imageQuality';
 import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
@@ -44,7 +45,8 @@ export const SmartScannerView: React.FC = () => {
   const [mode, setMode] = useState<'SCANNER' | 'EXCEL' | 'DOCUMENT'>('SCANNER');
 
   // Multimodal Scanner State
-  const [photos, setPhotos] = useState<Array<{ dataUrl: string; mimeType: string; name: string }>>([]);
+  const [photos, setPhotos] = useState<Array<{ dataUrl: string; mimeType: string; name: string; quality: ImageQuality }>>([]);
+  const [qualityOverride, setQualityOverride] = useState(false);
   const [readingPhotos, setReadingPhotos] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
   const [userHint, setUserHint] = useState('');
@@ -112,7 +114,7 @@ export const SmartScannerView: React.FC = () => {
   // Any changed photo selection starts a fresh draft, never reusing prior AI output.
   // Already saved Product Twins are not modified.
   const resetPhotoDraft = () => {
-    setScanResult(null); setScanError(null); setCompConfirmedMsg(null);
+    setScanResult(null); setScanError(null); setCompConfirmedMsg(null); setQualityOverride(false);
     setCompName(''); setCompManufacturer(''); setCompCategory('CUSTOM');
     setCompLength(''); setCompHeight(''); setCompOpening('');
     setCompZone('Bestandsbereich'); setCompFloor('EG');
@@ -148,7 +150,7 @@ export const SmartScannerView: React.FC = () => {
         reader.readAsDataURL(file);
       })));
       resetPhotoDraft();
-      setPhotos(next);
+      setPhotos(await Promise.all(next.map(async p=>({...p,quality:await inspectImageQuality(p.dataUrl,p.mimeType)}))));
     } catch {
       setScanError('Datei konnte nicht gelesen werden. Bisherige Auswahl bleibt erhalten.');
     } finally { setReadingPhotos(false); }
@@ -171,7 +173,7 @@ export const SmartScannerView: React.FC = () => {
     } finally { setCameraStarting(false); }
   };
 
-  const capturePhoto = () => {
+  const capturePhoto = async () => {
     if (!videoRef.current || scanning || readingPhotos || videoRef.current.readyState < 2) return;
     const canvas = document.createElement('canvas');
     canvas.width = videoRef.current.videoWidth || 640;
@@ -181,7 +183,9 @@ export const SmartScannerView: React.FC = () => {
       ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
       resetPhotoDraft();
-      setPhotos([{ dataUrl, mimeType: 'image/jpeg', name: `kamera-${Date.now()}.jpg` }]);
+      setReadingPhotos(true);
+      stopCamera();
+      try { setPhotos([{ dataUrl, mimeType: 'image/jpeg', name: `kamera-${Date.now()}.jpg`, quality:await inspectImageQuality(dataUrl,'image/jpeg') }]); } finally { setReadingPhotos(false); }
     }
     stopCamera();
   };
@@ -194,6 +198,9 @@ export const SmartScannerView: React.FC = () => {
 
   const runGeminiScan = async () => {
     if (scanning || readingPhotos || cameraStarting || cameraActive) return;
+    if (photos.some(p=>p.quality.status==='UNREADABLE') || (photos.some(p=>p.quality.status==='WARNING') && !qualityOverride)) {
+      setScanError('Bitte Bildqualität prüfen, neues Foto wählen oder den Qualitätshinweis ausdrücklich bestätigen.'); return;
+    }
     if (photos.length === 0) {
       setScanError('Bitte mindestens ein Foto oder Dokument für den KI-Scanner hochladen.');
       return;
@@ -648,6 +655,12 @@ export const SmartScannerView: React.FC = () => {
               <span>Kalibrierter Maßstab im Foto sichtbar (nur dann Maßhinweis zulässig)</span>
             </label>
 
+            {photos.some(p=>p.quality.status!=='NOT_APPLICABLE') && <div className="rounded-md border border-[#C6A45A] bg-[#F7F5EF] p-3 text-xs space-y-2">
+              <div className="font-semibold text-[#063D2F]">Smart Image Quality Gate · lokale Vorprüfung</div>
+              {photos.filter(p=>p.quality.status!=='NOT_APPLICABLE').map((p,i)=><div key={i} className="space-y-1"><div className="font-medium break-all">{p.name} · {p.quality.status==='OK'?'Keine Auffälligkeit im Schnelltest':p.quality.status==='WARNING'?'Bildqualität prüfen':'Nicht auswertbar'}</div>{p.quality.width&&<div>{p.quality.width} × {p.quality.height} px</div>}{p.quality.reasons.map((reason,j)=><div key={j} className="text-[#9A5B13]">{reason}</div>)}</div>)}
+              {photos.some(p=>p.quality.status==='WARNING') && !photos.some(p=>p.quality.status==='UNREADABLE') && <label className="flex gap-2 items-start"><input type="checkbox" checked={qualityOverride} disabled={scanning||readingPhotos} onChange={e=>setQualityOverride(e.target.checked)}/>Trotz Qualitätshinweis analysieren (Ergebnis besonders kritisch prüfen).</label>}
+              <p>Experimentelle Bildprüfung, keine Garantie für Erkennungsqualität oder fachliche Eignung. Manuelle Erfassung bleibt verfügbar.</p>
+            </div>}
             <div className="p-3 rounded bg-[#F7F5EF] border border-[#101714]/10 text-[11px] text-[#6E8276]">
               Sicherheitsregel: Keine Ableitung verdeckter Schäden, exakter Materialzusammensetzungen oder Schadstofffreiheit aus Fotos.
             </div>
@@ -655,7 +668,7 @@ export const SmartScannerView: React.FC = () => {
             <button
               type="button"
               onClick={runGeminiScan}
-              disabled={scanning || readingPhotos || cameraStarting || cameraActive || photos.length === 0}
+              disabled={scanning || readingPhotos || cameraStarting || cameraActive || photos.length === 0 || photos.some(p=>p.quality.status==='UNREADABLE') || (photos.some(p=>p.quality.status==='WARNING') && !qualityOverride)}
               className="w-full py-2.5 rounded-md bg-[#063D2F] text-white text-xs font-medium hover:bg-[#101714] disabled:opacity-40 inline-flex items-center justify-center gap-2"
             >
               {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4 text-[#C6A45A]" />}
