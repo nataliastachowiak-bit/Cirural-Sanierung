@@ -18,6 +18,8 @@ import { TrustStatusLabel } from '../components/ui/TrustBadge';
 import type { Component, ComponentCategory } from '../types/resourceloop';
 
 interface ScanResultState {
+  provider?: string;
+  model?: string;
   componentClass: string;
   componentType: string;
   manufacturerHints: string;
@@ -166,10 +168,25 @@ export const SmartScannerView: React.FC = () => {
       if (photos.some(p=>!['image/jpeg','image/png','image/webp','application/pdf'].includes(p.mimeType))) {
         setScanError('Nur JPEG, PNG, WebP und PDF sind zulässig.'); return;
       }
-      if(!confirmExternalAi("Ausgewählte Fotos/Dateien, Nutzerhinweis und gegebenenfalls QR-Code werden übertragen."))return;
+      const healthResponse = await fetch('/api/health', {cache:'no-store'});
+      if (!healthResponse.ok) throw new Error('Scanner-Konfiguration nicht verfügbar.');
+      const health = await healthResponse.json();
+      const local = health.scannerProvider === 'ollama';
+      if (local) {
+        if (photos.length !== 1 || photos[0].mimeType === 'application/pdf') {
+          setScanError('Ollama: Bitte genau ein Foto (JPEG, PNG oder WebP) auswählen.'); return;
+        }
+        if (!window.confirm('Lokale KI: Ollama analysiert dieses Foto auf diesem Rechner. Ergebnisse sind Hypothesen und keine Fachfreigabe. Analyse starten?')) return;
+      } else {
+        if (health.scannerProvider === 'disabled') {
+          setScanError('KI-Analyse ist in dieser Umgebung deaktiviert. Manuelle Erfassung bleibt verfügbar.'); return;
+        }
+        if(!confirmExternalAi("Ausgewählte Fotos/Dateien, Nutzerhinweis und gegebenenfalls QR-Code werden übertragen."))return;
+      }
+      setScanResult(null);
       const res = await fetch('/api/ai/scan', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-External-AI-Consent':'confirmed' },
+        headers: { 'Content-Type': 'application/json', ...(local ? {'X-Local-AI-Consent':'confirmed'} : {'X-External-AI-Consent':'confirmed'}) },
         body: JSON.stringify({
           language,
           images: photos.map(p=>({imageBase64:p.dataUrl,mimeType:p.mimeType})),
@@ -584,7 +601,7 @@ export const SmartScannerView: React.FC = () => {
               className="w-full py-2.5 rounded-md bg-[#063D2F] text-white text-xs font-medium hover:bg-[#101714] disabled:opacity-40 inline-flex items-center justify-center gap-2"
             >
               {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4 text-[#C6A45A]" />}
-              <span>Mit Gemini Vision analysieren</span>
+              <span>KI-Bildanalyse starten</span>
             </button>
 
             {scanError && (
@@ -604,6 +621,7 @@ export const SmartScannerView: React.FC = () => {
               <TrustStatusLabel status={scanResult ? 'AI_HYPOTHESIS' : 'USER_PROVIDED'} />
             </div>
 
+            {scanResult?.provider === 'ollama' && <div className="text-xs font-medium text-[#063D2F]">Lokale KI · Ollama · {scanResult.model}</div>}
             {scanResult ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs bg-[#F7F5EF] p-4 rounded border border-[#101714]/10">
                 <div>
