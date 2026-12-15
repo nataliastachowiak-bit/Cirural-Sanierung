@@ -339,6 +339,34 @@ export const ProductTwinView: React.FC = () => {
                 </div>
               </section>
 
+              {/* Retain the source distinction: AI suggestions and open checks are not verified findings. */}
+              <section className="bg-white border border-[#101714]/10 rounded-lg p-5 space-y-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#101714]/10 pb-3">
+                  <h3 className="text-sm font-semibold text-[#101714]">Erfassungsnachweise &amp; offene Prüfanforderungen</h3>
+                  <TrustStatusLabel status="AI_HYPOTHESIS" />
+                </div>
+                <p className="text-xs text-[#6E8276]">KI-Hypothesen sind keine bestätigten Material- oder Schadensnachweise. Gefahrstoff-Prüfhinweise sind regelbasierte Prüfaufträge, keine Diagnose oder Arbeitsfreigabe. Die Übernahme in die Bauteilakte ist keine fachliche Freigabe.</p>
+                <div className="rounded-md border border-[#C6A45A] bg-[#F7F5EF] p-3 text-xs space-y-2">
+                  <h4 className="font-semibold text-[#101714]">Offene Prüfanforderungen</h4>
+                  {(activeComponent.openInspectionRequirements ?? []).length ? <ul className="list-disc pl-4 space-y-1">{activeComponent.openInspectionRequirements.map((v,i)=><li key={i}>{v}</li>)}</ul> : <p>Keine Prüfanforderungen dokumentiert. Das bedeutet keine fachliche Freigabe.</p>}
+                </div>
+                {(activeComponent.hypotheses ?? []).length ? activeComponent.hypotheses.map(h=><details key={h.id} className="border border-[#101714]/15 rounded-md p-3 text-xs space-y-3" open>
+                  <summary className="cursor-pointer font-semibold text-[#063D2F]">KI-Hypothese · {h.proposedClass || 'Unbekannt'}</summary>
+                  <p><strong>Dokumentierter Status:</strong> {h.status === 'UNCONFIRMED_AI' ? 'Unbestätigt (KI)' : h.status === 'USER_CORRECTED' ? 'Nutzereingabe korrigiert' : 'Durch Nutzer bestätigt; keine externe Fachfreigabe'}</p>
+                  <p><strong>Materialhypothese:</strong> {h.proposedMaterial || 'UNKNOWN'}</p>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                  {([
+                    ['KI-Bildbeobachtungen', h.evidence],
+                    ['Unsicherheiten', h.uncertainties],
+                    ['Nicht erkennbare Eigenschaften', h.unobservableProperties],
+                    ['Notwendige Rückfragen', h.requiredFollowUpQuestions],
+                    ['Empfohlene Zusatzfotos', h.recommendedAdditionalPhotos],
+                  ] as [string,string[]][]).map(([label,values])=><div key={label} className="space-y-1"><h4 className="font-semibold">{label}</h4>{values?.length ? <ul className="list-disc pl-4 space-y-1">{values.map((v,i)=><li key={i}>{v}</li>)}</ul> : <p className="text-[#6E8276]">Keine Angabe.</p>}</div>)}
+                  </div>
+                </details>) : <p className="text-xs text-[#6E8276]">Keine KI-Hypothese für dieses Bauteil dokumentiert.</p>}
+                <div className="text-xs"><strong>Erfasster Zustandshinweis (nicht fachlich bestätigt): </strong>{activeComponent.conditionNote || 'Keine Angabe.'}</div>
+              </section>
+
               {/* Deterministic Quantity Engine */}
               <section id="mission-quantity" tabIndex={-1} className="bg-white border border-[#101714]/10 rounded-lg p-5 space-y-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#101714]/10 pb-3">
