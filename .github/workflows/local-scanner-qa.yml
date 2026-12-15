@@ -7,6 +7,40 @@ on:
 permissions:
   contents: read
 jobs:
+  import-tested-lockfile:
+    if: github.ref == 'refs/heads/feature/local-ollama-scanner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact tested candidate from run 49523300418
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49523300418
+          name: local-scanner-candidate-package-lock
+          path: ${{ runner.temp }}/tested-lock
+      - name: Verify and commit only the reviewed lockfile to the isolated branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-files --error-unmatch package-lock.json >/dev/null 2>&1; then
+            echo "Lockfile already tracked; no write."
+            exit 0
+          fi
+          git show a086dfdabe09784bc697cce476fb91fea2f77b9f:package.json > "$RUNNER_TEMP/tested-manifest.json"
+          cmp package.json "$RUNNER_TEMP/tested-manifest.json"
+          echo "b3d02d31ca6859a2253e5c3aa9e0755b21b3758872ead6ac3a8b57c84854970b  $RUNNER_TEMP/tested-lock/package-lock.json" | sha256sum -c -
+          cp "$RUNNER_TEMP/tested-lock/package-lock.json" package-lock.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f -- package-lock.json
+          test "$(git diff --cached --name-only)" = "package-lock.json"
+          git commit -m "Pin exact tested npm dependency lockfile"
+          git push origin HEAD:refs/heads/feature/local-ollama-scanner
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
