@@ -1,6 +1,6 @@
 import {test,expect} from 'vitest';
 import {spawn} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {createServer} from 'node:net';
 import {request} from 'node:http';
 import {once} from 'node:events';
@@ -13,11 +13,12 @@ test('protected pilot HTTP security and isolated storage',async()=>{
  await new Promise<void>(resolve=>listener.close(()=>resolve()));
  const dir=mkdtempSync(join(tmpdir(),'pilot-test-'));const sentinel=join(dir,'workspace.json');writeFileSync(sentinel,'sentinel');
  const origin='https://pilot.example.invalid',password='synthetic-ci-only-password';
- const env={...process.env,PORT:String(port),NODE_ENV:'production',RESOURCELOOP_PILOT:'enabled',RESOURCELOOP_PILOT_ORIGIN:origin,RESOURCELOOP_PILOT_PASSWORD_SHA256:createHash('sha256').update(password).digest('hex'),RESOURCELOOP_EXTERNAL_AI:'disabled',RESOURCELOOP_DATA_DIR:dir,RESOURCELOOP_VALIDATION_SHEET_ID:'',RESOURCELOOP_SHEETS_SERVICE_ACCOUNT_JSON:'',RESOURCELOOP_VALIDATION_DATABASE_URL:'',RESOURCELOOP_VALIDATION_REVIEW_DATABASE_URL:'',RESOURCELOOP_VALIDATION_REVIEW_SHA256:'',RESOURCELOOP_VALIDATION_REQUIRE_DURABLE:'disabled'};
+ const ihkKey='a'.repeat(64),ihkOrigin='https://resourceloop-ihk-review.onrender.com';
+ const env={...process.env,RESOURCELOOP_IHK_HANDOFF_KEY:ihkKey,PORT:String(port),NODE_ENV:'production',RESOURCELOOP_PILOT:'enabled',RESOURCELOOP_PILOT_ORIGIN:origin,RESOURCELOOP_PILOT_PASSWORD_SHA256:createHash('sha256').update(password).digest('hex'),RESOURCELOOP_EXTERNAL_AI:'disabled',RESOURCELOOP_DATA_DIR:dir,RESOURCELOOP_VALIDATION_SHEET_ID:'',RESOURCELOOP_SHEETS_SERVICE_ACCOUNT_JSON:'',RESOURCELOOP_VALIDATION_DATABASE_URL:'',RESOURCELOOP_VALIDATION_REVIEW_DATABASE_URL:'',RESOURCELOOP_VALIDATION_REVIEW_SHA256:'',RESOURCELOOP_VALIDATION_REQUIRE_DURABLE:'disabled'};
  const child=spawn(process.execPath,['--import','tsx','server.ts'],{env,stdio:'ignore'});
  const auth='Basic '+Buffer.from('pilot:'+password).toString('base64');
  const call=(path:string,headers:Record<string,string>={},method='GET',payload?:unknown)=>new Promise<{status:number,headers:Record<string,unknown>,body:string}>((resolve,reject)=>{
-  const req=request({hostname:'127.0.0.1',port,path,method,headers:{Host:'pilot.example.invalid','X-Forwarded-Proto':'https',...headers,...(payload===undefined?{}:{'Content-Type':'application/json'})}},res=>{let body='';res.on('data',d=>body+=d);res.on('end',()=>resolve({status:res.statusCode??0,headers:res.headers,body}));});req.on('error',reject);req.setTimeout(3000,()=>req.destroy(Error('timeout')));req.end(payload===undefined?undefined:JSON.stringify(payload));
+  const req=request({hostname:'127.0.0.1',port,path,method,headers:{Host:'pilot.example.invalid','X-Forwarded-Proto':'https',...headers,...(payload===undefined||headers['Content-Type']?{}:{'Content-Type':'application/json'})}},res=>{let body='';res.on('data',d=>body+=d);res.on('end',()=>resolve({status:res.statusCode??0,headers:res.headers,body}));});req.on('error',reject);req.setTimeout(3000,()=>req.destroy(Error('timeout')));req.end(payload===undefined?undefined:typeof payload==='string'?payload:JSON.stringify(payload));
  });
  try{
   let ready=false;for(let i=0;i<80;i++){try{ready=(await call('/health')).status===200;if(ready)break;}catch{}await new Promise(r=>setTimeout(r,250));}expect(ready).toBe(true);
@@ -28,6 +29,25 @@ test('protected pilot HTTP security and isolated storage',async()=>{
   expect((await call('/api/workspace',{Authorization:auth,Origin:'https://foreign.invalid'})).status).toBe(403);
   expect((await call('/api/workspace',{Authorization:auth},'PUT')).status).toBe(403);
   expect((await call('/api/workspace',{Authorization:auth,'Sec-Fetch-Site':'cross-site'})).status).toBe(403);
+  const ticket=(exp=Date.now()+45000)=>{const body='v1.'+exp+'.'+randomUUID();return body+'.'+createHmac('sha256',Buffer.from(ihkKey,'hex')).update('resourceloop-ihk:'+body).digest('hex')};
+  const form={'Content-Type':'application/x-www-form-urlencoded',Origin:ihkOrigin};
+  const t=ticket();
+  expect((await call('/ihk-handoff')).status).toBe(403);
+  expect((await call('/ihk-handoff',{...form,Origin:origin},'POST','ticket='+t)).status).toBe(403);
+  expect((await call('/ihk-handoff',form,'POST','ticket='+ticket(Date.now()-1000))).status).toBe(403);
+  expect((await call('/ihk-handoff',form,'POST','ticket='+t+'x')).status).toBe(403);
+  const handed=await call('/ihk-handoff',form,'POST','ticket='+t);expect(handed.status).toBe(200);
+  expect((await call('/ihk-handoff',form,'POST','ticket='+t)).status).toBe(403);
+  const cookie=String(handed.headers['set-cookie']).split(';')[0];
+  expect(cookie).toMatch(/^__Host-rl-ihk=/);expect(String(handed.headers['set-cookie'])).toContain('HttpOnly');
+  const h={Cookie:cookie};expect((await call('/',h)).status).toBe(200);
+  const ws=JSON.parse((await call('/api/workspace',h)).body);
+  expect((await call('/api/pilot/reset',{...h,Origin:origin,'X-Workspace-Revision':ws.revision},'POST',{confirm:true,caseId:'Y'})).status).toBe(200);
+  expect(JSON.parse((await call('/api/workspace',h)).body).state.projects[0].name).toBe('IHK SYNTHETIC Y');
+  expect(JSON.parse((await call('/api/workspace',{Authorization:auth})).body).state.projects[0].name).toBe('IHK SYNTHETIC X');
+  for(const p of ['/validation','/api/pilot/validation/results','/api/pilot/validation/export.xlsx','/api/workspace/restore'])expect((await call(p,h)).status).toBe(403);
+  expect((await call('/api/pilot/mission-results',{...h,Origin:origin},'POST',{})).status).toBe(403);
+  expect((await call('/api/workspace',{...h,Origin:ihkOrigin})).status).toBe(403);
   const navigation={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'};
   expect((await call('/',navigation)).status).toBe(401);
   expect((await call('/',{...navigation,Authorization:auth})).status).toBe(200);
