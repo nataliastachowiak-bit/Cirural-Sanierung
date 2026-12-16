@@ -9,7 +9,7 @@ import {createPilotSeed} from './src/data/pilotSeed';
 import {randomUUID} from 'node:crypto';
 import {CopilotContextSchema} from './src/lib/aiPrivacy';
 import {createBackup,listBackups,restoreBackup,saveAtomic} from './src/lib/workspaceBackup';
-import {createHash,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {validateWorkspace} from './src/lib/workspaceValidation';
@@ -131,6 +131,23 @@ async function startServer() {
   const participantTTL = 4*60*60*1000;
   let participantWindow=Date.now(),participantStarts=0;
   const purgeParticipants=()=>{for(const [id,p] of participantSessions)if(p.expires<=Date.now())participantSessions.delete(id);};
+  // IHK handoff: short-lived signed POST ticket; isolated synthetic workspace, no validation writes.
+  const ihkKey=process.env.RESOURCELOOP_IHK_HANDOFF_KEY??'';
+  const ihkEnabled=/^[a-f0-9]{64}$/.test(ihkKey);
+  const ihkOrigin='https://resourceloop-ihk-review.onrender.com';
+  const ihkSessions=new Map<string,{expires:number;raw:string}>();
+  const usedTickets=new Map<string,number>();
+  const cleanIhk=()=>{const now=Date.now();for(const [id,v] of ihkSessions)if(v.expires<=now)ihkSessions.delete(id);for(const [id,exp] of usedTickets)if(exp<=now)usedTickets.delete(id);};
+  const parseHandoff=express.urlencoded({extended:false,limit:'1kb',parameterLimit:2});
+  const ticketValid=(value:unknown)=>{
+    if(!ihkEnabled||typeof value!=='string')return false;
+    const m=/^(v1\.\d{13}\.[a-f0-9-]{36})\.([a-f0-9]{64})$/.exec(value);
+    if(!m)return false;
+    const exp=Number(m[1].split('.')[1]),now=Date.now();
+    if(exp<=now||exp>now+60000||usedTickets.has(m[1]))return false;
+    if(!timingSafeEqual(createHmac('sha256',Buffer.from(ihkKey,'hex')).update('resourceloop-ihk:'+m[1]).digest(),Buffer.from(m[2],'hex')))return false;
+    return {id:m[1],exp};
+  };
   if(PILOT){
     app.use((req,res,next)=>{
       res.setHeader('Cache-Control','private, no-store');
@@ -139,9 +156,27 @@ async function startServer() {
       res.setHeader('X-Frame-Options','DENY');
       res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
       res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com https://a.tile.opentopomap.org https://b.tile.opentopomap.org https://c.tile.opentopomap.org https://www.wms.nrw.de; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
-      res.setHeader('Vary','Authorization');
+      res.setHeader('Vary','Authorization, Cookie');
       if(req.path==='/health'&&(req.method==='GET'||req.method==='HEAD')){res.status(200).send('OK');return;}
       if(req.get('host')?.toLowerCase()!==pilotOrigin!.host||req.get('x-forwarded-proto')!=='https'){res.status(403).send('Invalid pilot host');return;}
+      if(req.path==='/ihk-handoff'){
+        if(!ihkEnabled||req.method!=='POST'||req.get('origin')!==ihkOrigin||!req.is('application/x-www-form-urlencoded')){res.status(403).send('IHK-Zugang nicht verfügbar');return;}
+        parseHandoff(req,res,(err?:unknown)=>{
+          if(err){res.status(400).send('Ungültiger Zugang');return;}
+          cleanIhk();
+          const t=ticketValid(req.body?.ticket);
+          if(!t){res.status(403).send('IHK-Zugang abgelaufen. Bitte erneut im Dozentenbereich öffnen.');return;}
+          if(ihkSessions.size>=12||usedTickets.size>=100){res.status(429).send('Bitte später erneut öffnen.');return;}
+          const id=randomUUID()+randomUUID();
+          usedTickets.set(t.id,t.exp);
+          ihkSessions.set(id,{expires:Date.now()+3600000,raw:JSON.stringify({...createPilotSeed('X'),pilotResetId:randomUUID()})});
+          res.setHeader('Set-Cookie','__Host-rl-ihk='+id+'; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax');
+          res.setHeader('Referrer-Policy','no-referrer');
+          const nonce=randomUUID();
+          res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+          res.status(200).type('html').send('<!doctype html><html lang="de"><meta charset="utf-8"><title>ResourceLoop AI</title><p>IHK-Demo wird geöffnet. <a href="/">Zum Pilot</a></p><script nonce="'+nonce+'">location.replace("/")</script></html>');
+        });return;
+      }
       // Only the synthetic participant entry and existing compiled assets are public.
       const publicRead=['GET','HEAD'].includes(req.method)&&(req.path==='/participant'||(/^\/assets\/[A-Za-z0-9._-]+\.(js|css|woff2?|png|svg|webp|jpg|jpeg|gif)$/i.test(req.path)&&fs.existsSync(path.join(__dirname,'dist',req.path))));
       if(publicRead){
@@ -177,12 +212,36 @@ async function startServer() {
       const decoded=auth.startsWith('Basic ')?Buffer.from(auth.slice(6),'base64').toString('utf8'):'';
       const idx=decoded.indexOf(':');
       const valid=idx>=0&&decoded.slice(0,idx)==='pilot'&&timingSafeEqual(createHash('sha256').update(decoded.slice(idx+1)).digest(),Buffer.from(pilotHash,'hex'));
-      if(!valid){res.setHeader('WWW-Authenticate','Basic realm="ResourceLoop pilot", charset="UTF-8"');res.status(401).send('Protected synthetic-data pilot');return;}
+      cleanIhk();
+      const sessionId=/(?:^|;\s*)__Host-rl-ihk=([a-f0-9-]{72})(?:;|$)/.exec(req.get('cookie')??'')?.[1];
+      const ihkSession=ihkEnabled&&sessionId?ihkSessions.get(sessionId):undefined;
+      if(!valid&&!ihkSession){res.setHeader('WWW-Authenticate','Basic realm="ResourceLoop pilot", charset="UTF-8"');res.status(401).send('Protected synthetic-data pilot');return;}
       const origin=req.get('origin');
       // Allow only authenticated top-level document navigation from external links.
       // All API requests, subresources and state-changing requests retain the origin gate.
       const linkedDocument=req.method==='GET'&&['/','/circular-mission','/validation'].includes(req.path)&&req.get('sec-fetch-mode')==='navigate'&&req.get('sec-fetch-dest')==='document'&&origin===undefined;
       if((origin!==undefined&&origin!==pilotOrigin!.origin)||(req.get('sec-fetch-site')==='cross-site'&&!linkedDocument)||(!['GET','HEAD','OPTIONS'].includes(req.method)&&origin!==pilotOrigin!.origin)){res.status(403).send('Origin not allowed');return;}
+      if(ihkSession){
+        const p=req.path.toLowerCase(),m=req.method;
+        if(p==='/api/workspace'&&m==='GET'){res.json({exists:true,state:JSON.parse(ihkSession.raw),revision:createHash('sha256').update(ihkSession.raw).digest('hex')});return;}
+        if(p==='/api/workspace'&&m==='PUT'){
+          express.json({limit:'2mb'})(req,res,(err?:unknown)=>{
+            if(err||!validateWorkspace(req.body)||!Array.isArray(req.body?.projects)||req.body.projects.some((project:{isDemo?:boolean})=>project?.isDemo!==true)){res.status(400).json({error:'Nur synthetische DEMO-Projekte erlaubt'});return;}
+            if(req.get('X-Workspace-Revision')!==createHash('sha256').update(ihkSession.raw).digest('hex')){res.status(409).json({error:'Revision conflict'});return;}
+            ihkSession.raw=JSON.stringify(req.body);res.json({ok:true,savedAt:new Date().toISOString(),revision:createHash('sha256').update(ihkSession.raw).digest('hex')});
+          });return;
+        }
+        if(p==='/api/pilot/reset'&&m==='POST'){
+          express.json({limit:'1kb'})(req,res,(err?:unknown)=>{
+            if(err||req.body?.confirm!==true||!['X','Y'].includes(req.body?.caseId)){res.status(400).json({error:'X/Y und Bestätigung erforderlich'});return;}
+            if(req.get('X-Workspace-Revision')!==createHash('sha256').update(ihkSession.raw).digest('hex')){res.status(409).json({error:'Revision conflict'});return;}
+            ihkSession.raw=JSON.stringify({...createPilotSeed(req.body.caseId),pilotResetId:randomUUID()});res.json({ok:true,revision:createHash('sha256').update(ihkSession.raw).digest('hex')});
+          });return;
+        }
+        if(p==='/api/workspace/backups'&&m==='GET'){res.json({backups:[]});return;}
+        const allowed=(['GET','HEAD'].includes(m)&&['/','/favicon.ico','/favicon.svg','/api/health'].includes(p))||(m==='POST'&&['/api/geo/geocode','/api/geo/building-context'].includes(p));
+        if(!allowed){res.status(403).json({error:'IHK-Demo: kein Zugriff auf Auswertung, Messdaten oder administrative Funktionen'});return;}
+      }
       if(/^\/api\/(ai|cost)(\/|$)/i.test(req.path)){res.status(503).json({status:'UNKNOWN',error:'External providers disabled in closed pilot'});return;}
       if(/^\/api\/geo(\/|$)/i.test(req.path)){
         if(req.method!=='POST'||!['/api/geo/geocode','/api/geo/building-context'].includes(req.path)){res.status(503).json({status:'UNKNOWN',error:'GIS route not allowed'});return;}
